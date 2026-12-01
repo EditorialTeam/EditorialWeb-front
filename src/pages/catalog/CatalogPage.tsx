@@ -6,12 +6,11 @@ import { ArticleResponse, ArticleScope } from '@/core/api/types';
 import { useAuth } from '@/core/auth/AuthContext';
 import { ArticleCard } from './ArticleCard';
 import { Button } from '@/components/ui/Button';
+import { Pagination } from '@/components/ui/Pagination';
 import { Select, SelectOption } from '@/components/ui/Select';
 import {
   Search,
   PenSquare,
-  ChevronLeft,
-  ChevronRight,
   BookOpen,
   RefreshCw,
   X,
@@ -43,7 +42,7 @@ export const CatalogPage: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 6;
 
-  const loadArticles = useCallback(async () => {
+  const loadArticles = useCallback(async (force = false) => {
     const currentRequest = ++requestId.current;
     if (authLoading) return;
     if (!isAuthenticated) {
@@ -54,7 +53,14 @@ export const CatalogPage: React.FC = () => {
     setIsLoading(true);
     setError(null);
     try {
-      const data = await articlesApi.getAll(scope);
+      const data = await articlesApi.getAll(scope, undefined, {
+        force,
+        onUpdate: (fresh) => {
+          if (currentRequest === requestId.current) {
+            setArticles(fresh);
+          }
+        },
+      });
       if (currentRequest !== requestId.current) return;
       setArticles(data);
     } catch (err: any) {
@@ -269,7 +275,7 @@ export const CatalogPage: React.FC = () => {
       ) : error ? (
         <div className="bg-surface border border-error/30 rounded-xl p-8 text-center max-w-md mx-auto my-12">
           <p className="text-sm text-error font-medium mb-4">{error}</p>
-          <Button variant="outline" size="sm" onClick={loadArticles} className="gap-2">
+          <Button variant="outline" size="sm" onClick={() => void loadArticles(true)} className="gap-2">
             <RefreshCw className="w-4 h-4" />
             Повторить попытку
           </Button>
@@ -314,57 +320,11 @@ export const CatalogPage: React.FC = () => {
             ))}
           </div>
 
-          {/* Pagination Controls */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between pt-6 border-t border-outline-variant">
-              <div className="text-xs text-secondary">
-                Страница <strong className="text-on-surface">{currentPage}</strong> из{' '}
-                <strong className="text-on-surface">{totalPages}</strong>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  disabled={currentPage === 1}
-                  className="gap-1 px-2.5"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                  <span className="hidden sm:inline">Назад</span>
-                </Button>
-
-                <div className="flex items-center gap-1">
-                  {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                    <button
-                      key={page}
-                      onClick={() => setCurrentPage(page)}
-                      aria-label={`Страница ${page}`}
-                      aria-current={currentPage === page ? 'page' : undefined}
-                      className={`w-8 h-8 rounded-lg text-xs font-semibold transition-colors ${
-                        currentPage === page
-                          ? 'bg-primary text-on-primary'
-                          : 'text-secondary hover:bg-surface-container'
-                      }`}
-                    >
-                      {page}
-                    </button>
-                  ))}
-                </div>
-
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  disabled={currentPage === totalPages}
-                  className="gap-1 px-2.5"
-                >
-                  <span className="hidden sm:inline">Вперед</span>
-                  <ChevronRight className="w-4 h-4" />
-                </Button>
-              </div>
-            </div>
-          )}
+          <Pagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            onPageChange={setCurrentPage}
+          />
         </>
       )}
     </div>
