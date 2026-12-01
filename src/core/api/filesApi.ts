@@ -1,3 +1,4 @@
+import { apiCache, CacheLoadOptions } from './apiCache';
 import { request } from './client';
 
 export interface ArticleImage { id: number; objectKey: string }
@@ -17,9 +18,38 @@ async function uploaded(result: Promise<UploadResult>): Promise<UploadResult> {
   return data;
 }
 export const filesApi = {
-  uploadAvatar: (file: File) => uploaded(request<UploadResult>('/api/users/me/avatar', { method: 'POST', body: imageBody(file) })),
-  list: (articleId: number) => request<ArticleImage[]>(`/api/articles/file/${articleId}`),
-  upload: (articleId: number, file: File, category: 'COVER' | 'ARTICLE_IMAGE') => uploaded(request<UploadResult>(`/api/articles/file/${articleId}?category=${category}`, { method: 'POST', body: imageBody(file) })),
-  replace: (articleId: number, imageId: number, file: File) => uploaded(request<UploadResult>(`/api/articles/file/${articleId}/${imageId}`, { method: 'PUT', body: imageBody(file) })),
-  delete: (articleId: number, imageId: number) => request<void>(`/api/articles/file/${articleId}/${imageId}`, { method: 'DELETE' }),
+  uploadAvatar: async (file: File) => {
+    const res = await uploaded(request<UploadResult>('/api/users/me/avatar', { method: 'POST', body: imageBody(file) }));
+    apiCache.invalidate('user:me');
+    apiCache.invalidate('articles:');
+    return res;
+  },
+  list: (articleId: number, options?: CacheLoadOptions<ArticleImage[]>) =>
+    apiCache.load(
+      `files:article:${articleId}`,
+      () => request<ArticleImage[]>(`/api/articles/file/${articleId}`),
+      { ttlMs: 60_000, staleWhileRevalidateMs: 180_000, ...options }
+    ),
+  upload: async (articleId: number, file: File, category: 'COVER' | 'ARTICLE_IMAGE') => {
+    const res = await uploaded(request<UploadResult>(`/api/articles/file/${articleId}?category=${category}`, { method: 'POST', body: imageBody(file) }));
+    apiCache.invalidate(`files:article:${articleId}`);
+    if (category === 'COVER') {
+      apiCache.invalidate('articles:list:');
+      apiCache.invalidate('articles:page:');
+      apiCache.invalidate(`articles:item:${articleId}`);
+    }
+    return res;
+  },
+  replace: async (articleId: number, imageId: number, file: File) => {
+    const res = await uploaded(request<UploadResult>(`/api/articles/file/${articleId}/${imageId}`, { method: 'PUT', body: imageBody(file) }));
+    apiCache.invalidate(`files:article:${articleId}`);
+    apiCache.invalidate('articles:list:');
+    apiCache.invalidate('articles:page:');
+    apiCache.invalidate(`articles:item:${articleId}`);
+    return res;
+  },
+  delete: async (articleId: number, imageId: number) => {
+    await request<void>(`/api/articles/file/${articleId}/${imageId}`, { method: 'DELETE' });
+    apiCache.invalidate(`files:article:${articleId}`);
+  },
 };

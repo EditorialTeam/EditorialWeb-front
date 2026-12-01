@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Input } from '@/components/ui/Input';
+import { Pagination } from '@/components/ui/Pagination';
 import {
   Users,
   UserCheck,
@@ -22,15 +23,21 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 
+const ADMIN_PAGE_SIZE = 20;
+
 export const AdminPanelPage: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
 
   const [activeTab, setActiveTab] = useState<'accounts' | 'profiles'>('accounts');
   const [searchQuery, setSearchQuery] = useState('');
+  const isSearching = searchQuery.trim().length > 0;
 
   // Accounts state
   const [accounts, setAccounts] = useState<AdminAccountResponse[]>([]);
+  const [accountsPage, setAccountsPage] = useState(1);
+  const [accountsTotalPages, setAccountsTotalPages] = useState(1);
+  const [accountsTotal, setAccountsTotal] = useState(0);
   const [isLoadingAccounts, setIsLoadingAccounts] = useState(true);
   const [editAccountTarget, setEditAccountTarget] = useState<AdminAccountResponse | null>(null);
   const [editRole, setEditRole] = useState<AccountRole>('USER');
@@ -40,6 +47,9 @@ export const AdminPanelPage: React.FC = () => {
 
   // Profiles state
   const [profiles, setProfiles] = useState<AdminUserProfileResponse[]>([]);
+  const [profilesPage, setProfilesPage] = useState(1);
+  const [profilesTotalPages, setProfilesTotalPages] = useState(1);
+  const [profilesTotal, setProfilesTotal] = useState(0);
   const [isLoadingProfiles, setIsLoadingProfiles] = useState(true);
   const [editProfileTarget, setEditProfileTarget] = useState<AdminUserProfileResponse | null>(null);
   const [editDisplayName, setEditDisplayName] = useState('');
@@ -48,29 +58,47 @@ export const AdminPanelPage: React.FC = () => {
 
   const [error, setError] = useState<string | null>(null);
 
-  const loadAccounts = useCallback(async () => {
+  const loadAccounts = useCallback(async (force = false) => {
     setIsLoadingAccounts(true);
     try {
-      setAccounts(await collectPages(page => adminApi.getAccounts(page, 100)));
+      if (isSearching) {
+        const all = await collectPages(page => adminApi.getAccounts(page, 100, { force }));
+        setAccounts(all);
+        setAccountsTotal(all.length);
+      } else {
+        const pageData = await adminApi.getAccounts(accountsPage - 1, ADMIN_PAGE_SIZE, { force });
+        setAccounts(pageData.content);
+        setAccountsTotalPages(Math.max(1, pageData.totalPages));
+        setAccountsTotal(pageData.totalElements);
+      }
     } catch (err: any) {
       console.error('Failed to load accounts:', err);
       setError(err.message || 'Ошибка загрузки учетных записей');
     } finally {
       setIsLoadingAccounts(false);
     }
-  }, []);
+  }, [accountsPage, isSearching]);
 
-  const loadProfiles = useCallback(async () => {
+  const loadProfiles = useCallback(async (force = false) => {
     setIsLoadingProfiles(true);
     try {
-      setProfiles(await collectPages(page => adminApi.getProfiles(page, 100)));
+      if (isSearching) {
+        const all = await collectPages(page => adminApi.getProfiles(page, 100, { force }));
+        setProfiles(all);
+        setProfilesTotal(all.length);
+      } else {
+        const pageData = await adminApi.getProfiles(profilesPage - 1, ADMIN_PAGE_SIZE, { force });
+        setProfiles(pageData.content);
+        setProfilesTotalPages(Math.max(1, pageData.totalPages));
+        setProfilesTotal(pageData.totalElements);
+      }
     } catch (err: any) {
       console.error('Failed to load profiles:', err);
       setError(err.message || 'Ошибка загрузки профилей');
     } finally {
       setIsLoadingProfiles(false);
     }
-  }, []);
+  }, [profilesPage, isSearching]);
 
   useEffect(() => {
     if (user?.role !== 'ADMIN') {
@@ -190,8 +218,8 @@ export const AdminPanelPage: React.FC = () => {
             variant="outline"
             size="sm"
             onClick={() => {
-              loadAccounts();
-              loadProfiles();
+              void loadAccounts(true);
+              void loadProfiles(true);
             }}
           >
             <RefreshCw className="w-3.5 h-3.5 mr-1" />
@@ -213,7 +241,7 @@ export const AdminPanelPage: React.FC = () => {
             }`}
           >
             <Users className="w-4 h-4" />
-            <span>Аккаунты и роли ({accounts.length})</span>
+            <span>Аккаунты и роли ({accountsTotal})</span>
           </button>
           <button
             type="button"
@@ -225,7 +253,7 @@ export const AdminPanelPage: React.FC = () => {
             }`}
           >
             <UserCheck className="w-4 h-4" />
-            <span>Профили пользователей ({profiles.length})</span>
+            <span>Профили пользователей ({profilesTotal})</span>
           </button>
         </div>
 
@@ -309,6 +337,15 @@ export const AdminPanelPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+          {!isSearching && (
+            <Pagination
+              currentPage={accountsPage}
+              totalPages={accountsTotalPages}
+              onPageChange={setAccountsPage}
+              disabled={isLoadingAccounts}
+              className="px-4 py-4 border-t border-outline-variant pt-4"
+            />
+          )}
         </div>
       )}
 
@@ -375,6 +412,15 @@ export const AdminPanelPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+          {!isSearching && (
+            <Pagination
+              currentPage={profilesPage}
+              totalPages={profilesTotalPages}
+              onPageChange={setProfilesPage}
+              disabled={isLoadingProfiles}
+              className="px-4 py-4 border-t border-outline-variant pt-4"
+            />
+          )}
         </div>
       )}
 

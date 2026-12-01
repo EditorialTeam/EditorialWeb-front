@@ -26,6 +26,9 @@ export function CommentItem({ comment, articleId, articleAuthorId, isPublished, 
   const [deleting, setDeleting] = useState(false);
   const [replyOpen, setReplyOpen] = useState(false);
   const [replies, setReplies] = useState<CommentResponse[]>([]);
+  const [repliesPage, setRepliesPage] = useState(0);
+  const [repliesTotalPages, setRepliesTotalPages] = useState(0);
+  const [loadingMoreReplies, setLoadingMoreReplies] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [loadingReplies, setLoadingReplies] = useState(false);
   const [replyError, setReplyError] = useState<string | null>(null);
@@ -41,12 +44,36 @@ export function CommentItem({ comment, articleId, articleAuthorId, isPublished, 
     if (!expanded) return;
     let active = true;
     setLoadingReplies(true); setReplyError(null);
-    commentsApi.getAllReplies(articleId, comment.id)
-      .then(items => { if (active) setReplies(items); })
+    commentsApi.getReplies(articleId, comment.id, 0, 10, { force: revision > 0 })
+      .then(data => {
+        if (!active) return;
+        setReplies(data.content);
+        setRepliesPage(data.number);
+        setRepliesTotalPages(data.totalPages);
+      })
       .catch((err: Error) => { if (active) setReplyError(err.message); })
       .finally(() => { if (active) setLoadingReplies(false); });
     return () => { active = false; };
-  }, [articleId, comment, expanded, revision]);
+  }, [articleId, comment.id, expanded, revision]);
+
+  const loadMoreReplies = async () => {
+    if (loadingMoreReplies || repliesPage + 1 >= repliesTotalPages) return;
+    setLoadingMoreReplies(true);
+    setReplyError(null);
+    try {
+      const next = await commentsApi.getReplies(articleId, comment.id, repliesPage + 1, 10);
+      setReplies(prev => {
+        const seen = new Set(prev.map(item => item.id));
+        return [...prev, ...next.content.filter(item => !seen.has(item.id))];
+      });
+      setRepliesPage(next.number);
+      setRepliesTotalPages(next.totalPages);
+    } catch (err) {
+      setReplyError((err as Error).message);
+    } finally {
+      setLoadingMoreReplies(false);
+    }
+  };
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -97,6 +124,13 @@ export function CommentItem({ comment, articleId, articleAuthorId, isPublished, 
         {replyError && <div className="space-y-2"><p role="alert" className="text-sm text-error">{replyError}</p><Button variant="ghost" size="sm" onClick={() => setRevision(value => value + 1)}>Повторить</Button></div>}
         {!loadingReplies && !replyError && !replies.length && <p className="text-sm text-secondary">Ответов пока нет.</p>}
         {replies.map(item => <CommentItem key={item.id} comment={item} articleId={articleId} articleAuthorId={articleAuthorId} isPublished={isPublished} depth={depth + 1} onRefresh={() => { setRevision(value => value + 1); onRefresh(); }} />)}
+        {repliesPage + 1 < repliesTotalPages && (
+          <div className="pt-2">
+            <Button variant="ghost" size="sm" isLoading={loadingMoreReplies} onClick={() => void loadMoreReplies()}>
+              Показать ещё ответы
+            </Button>
+          </div>
+        )}
       </div>}
       <ConfirmDialog isOpen={deleteOpen} onClose={() => setDeleteOpen(false)} onConfirm={remove} isLoading={deleting} title="Удалить комментарий?" description="Текст будет заменён отметкой об удалении. Ответы сохранятся." confirmLabel="Удалить" />
     </article>

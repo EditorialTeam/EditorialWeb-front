@@ -38,10 +38,31 @@ export function parseArticleList(response: unknown): ArticleResponse[] {
 
 export function parseArticlePage(response: unknown) {
   const content = parseArticleList(response);
-  if (Array.isArray(response)) return { content, totalPages: 1 };
-  const totalPages = (response as Record<string, unknown>).totalPages;
+  if (Array.isArray(response)) {
+    return {
+      content,
+      totalPages: 1,
+      totalElements: content.length,
+      number: 0,
+      size: content.length,
+      first: true,
+      last: true,
+    };
+  }
+  const pageObj = response as Record<string, unknown>;
+  const totalPages = pageObj.totalPages;
   if (typeof totalPages !== 'number' || !Number.isInteger(totalPages) || totalPages < 0) {
     throw new Error('Не удалось загрузить статьи: неверные данные пагинации API.');
   }
-  return { content, totalPages };
+  const totalElements =
+    typeof pageObj.totalElements === 'number' && Number.isInteger(pageObj.totalElements)
+      ? pageObj.totalElements
+      : content.length;
+  const number =
+    typeof pageObj.number === 'number' && Number.isInteger(pageObj.number) ? pageObj.number : 0;
+  const size =
+    typeof pageObj.size === 'number' && Number.isInteger(pageObj.size) ? pageObj.size : content.length;
+  const first = typeof pageObj.first === 'boolean' ? pageObj.first : number === 0;
+  const last = typeof pageObj.last === 'boolean' ? pageObj.last : number >= totalPages - 1;
+  return { content, totalPages, totalElements, number, size, first, last };
 }

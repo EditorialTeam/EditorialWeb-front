@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { AuthUser, LoginRequest, RegisterAccountRequest } from '../api/types';
 import { authApi } from '../api/authApi';
+import { apiCache } from '../api/apiCache';
 import { refreshSession } from '../api/client';
 import { tokenStorage } from './tokenStorage';
 import { extractAuthUser, isTokenExpired } from '../utils/jwt';
@@ -51,6 +52,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     initialize();
     // Listen for global auth expiration events from API client
     const handleAuthExpired = () => {
+      apiCache.clear();
       setUser(null);
     };
     const handleAuthRefreshed = () => {
@@ -81,6 +83,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!parsedUser) throw new Error('Сервер вернул некорректный токен входа.');
 
       tokenStorage.setUser(parsedUser);
+      apiCache.clear();
       setUser(parsedUser);
     } finally {
       setIsLoading(false);
@@ -106,6 +109,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
     tokenStorage.clear();
+    apiCache.clear();
     setUser(null);
   };
 
