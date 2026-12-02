@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/core/auth/AuthContext';
+import { AUTH_NOTICE_STORAGE_KEY } from '@/core/auth/sessionHelpers';
 import { authApi } from '@/core/api/authApi';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 export function AuthPage() {
   const [params, setParams] = useSearchParams();
   const register = params.get('tab') === 'register';
-  const { login, isAuthenticated } = useAuth();
+  const { login, isAuthenticated, authNotice, clearAuthNotice } = useAuth();
   const navigate = useNavigate();
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -18,13 +19,19 @@ export function AuthPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   useEffect(() => {
-    try {
-      if (sessionStorage.getItem('editorial_auth_notice') === 'banned') {
-        sessionStorage.removeItem('editorial_auth_notice');
-        setError('Ваш аккаунт заблокирован администратором. Вход невозможен.');
+    let isBanned = authNotice === 'banned';
+    if (!isBanned) {
+      try {
+        isBanned = sessionStorage.getItem(AUTH_NOTICE_STORAGE_KEY) === 'banned';
+      } catch {
+        /* ignore */
       }
-    } catch { /* ignore */ }
-  }, []);
+    }
+    if (isBanned) {
+      clearAuthNotice();
+      setError('Ваш аккаунт заблокирован администратором. Вход невозможен.');
+    }
+  }, [authNotice, clearAuthNotice]);
   useEffect(() => { if (isAuthenticated) navigate('/', { replace: true }); }, [isAuthenticated, navigate]);
   const submit = async (event: React.FormEvent) => {
     event.preventDefault(); setBusy(true); setError(null); setSuccess(null);
@@ -34,13 +41,15 @@ export function AuthPage() {
         setParams({}); setPassword(''); setSuccess('Аккаунт создан. Подготовка профиля может занять несколько секунд. После этого можно войти.');
       } else await login({ email: email.trim(), password });
     } catch (err) {
-      const problem = err as Error & { code?: string };
+      const problem = err as Error & { code?: string; status?: number };
       if (problem.code === 'ACCOUNT_STILL_PENDING') {
         setError('Профиль ещё создаётся. Повторите вход через несколько секунд.');
       } else if (problem.code === 'BANNED_ACCOUNT') {
         setError('Ваш аккаунт заблокирован администратором. Вход невозможен.');
+      } else if (!register && problem.status === 401 && !problem.code) {
+        setError('Неверный email или пароль.');
       } else {
-        setError(problem.message);
+        setError(problem.message || 'Не удалось выполнить вход. Повторите попытку.');
       }
     } finally { setBusy(false); }
   };
@@ -50,7 +59,7 @@ export function AuthPage() {
     <Input label="Электронная почта" type="email" value={email} onChange={event => setEmail(event.target.value)} required maxLength={254} autoComplete="email" disabled={busy} />
     <Input label="Пароль" type={showPassword ? 'text' : 'password'} value={password} onChange={event => setPassword(event.target.value)} required minLength={6} maxLength={100} autoComplete={register ? 'new-password' : 'current-password'} disabled={busy} helperText={register ? 'От 6 до 100 символов' : undefined} />
     <label className="flex items-center gap-2 text-sm text-secondary"><input type="checkbox" checked={showPassword} onChange={event => setShowPassword(event.target.checked)} />Показать пароль</label>
-    {error && <p role="alert" className="text-sm text-error">{error}</p>}{success && <p role="status" className="text-sm text-secondary">{success}</p>}
+    {error && <p role="alert" className="p-3 rounded-lg bg-error/10 border border-error/20 text-sm text-error">{error}</p>}{success && <p role="status" className="text-sm text-secondary">{success}</p>}
     <Button type="submit" isLoading={busy} className="w-full">{register ? 'Зарегистрироваться' : 'Войти'}</Button>
     <button type="button" disabled={busy} className="text-sm text-secondary hover:underline" onClick={() => { setParams(register ? {} : { tab: 'register' }); setError(null); setSuccess(null); }}>{register ? 'Уже есть аккаунт? Войти' : 'Создать аккаунт'}</button>
   </form></main></div>;

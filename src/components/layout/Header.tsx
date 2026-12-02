@@ -53,6 +53,8 @@ export function Header() {
     finally { setLoggingOut(false); }
   };
 
+  const displayUsername = user?.username || user?.email || 'Аккаунт';
+
   return (
     <header className="appbar">
       <div className="appbar__inner">
@@ -63,8 +65,8 @@ export function Header() {
           {isAuthenticated && user ? (
             <div ref={account} className="appbar__account" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setAccountOpen(false); }}>
               <button ref={accountButton} type="button" className={`appbar__account-button${accountOpen ? ' appbar__account-button--open' : ''}`} aria-expanded={accountOpen} aria-controls={accountId} aria-label="Меню аккаунта" onClick={() => { setAccountOpen(value => !value); setMobileOpen(false); }}>
-                <span className="appbar__initial" aria-hidden="true">{user.username?.slice(0, 1).toUpperCase() || <UserRound className="w-4 h-4" />}</span>
-                <span className="appbar__username">{user.username || 'Аккаунт'}</span>
+                <span className="appbar__initial" aria-hidden="true">{displayUsername !== 'Аккаунт' ? displayUsername.slice(0, 1).toUpperCase() : <UserRound className="w-4 h-4" />}</span>
+                <span className="appbar__username">{displayUsername}</span>
                 <ChevronDown className={`w-3.5 h-3.5 text-secondary transition-transform ${accountOpen ? 'rotate-180' : ''}`} />
               </button>
               {accountOpen && <div id={accountId} className="appbar__dropdown"><p className="appbar__account-name">{user.username || user.email}</p><Link to="/profile" className="appbar__dropdown-item"><UserRound className="w-4 h-4" />Мой профиль</Link><div className="appbar__dropdown-divider" /><button type="button" className="appbar__dropdown-item" disabled={loggingOut} onClick={() => void signOut()}><LogOut className="w-4 h-4" />{loggingOut ? 'Выход…' : 'Выйти'}</button></div>}
