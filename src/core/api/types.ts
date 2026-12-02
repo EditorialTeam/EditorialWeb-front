@@ -1,4 +1,5 @@
 export type AccountRole = 'ADMIN' | 'EDITOR' | 'AUTHOR' | 'USER';
+export type AccountStatus = 'PENDING' | 'ACTIVE' | 'BANNED';
 
 export type ArticleStatus = 'DRAFT' | 'PENDING_REVIEW' | 'PUBLISHED' | 'REJECTED' | 'ARCHIVED';
 export type ArticleScope = 'published' | 'my' | 'review';
@@ -171,6 +172,7 @@ export interface AdminAccountResponse {
   username: string;
   createdAt: string;
   role: AccountRole;
+  status?: AccountStatus;
 }
 
 export interface PatchAccountRequest {

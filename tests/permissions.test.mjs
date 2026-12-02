@@ -5,10 +5,12 @@ const { articlePermissions } = await loadTs('../src/core/api/articlePermissions.
 const article = { id: 1, authorAccountId: 7, title: 'Статья', content: 'Текст' };
 const user = (role, accountId = 7) => ({ role, accountId });
 
-test('authors can edit own drafts but cannot edit published articles or delete review submissions', () => {
+test('authors can edit own drafts, withdraw own review submissions, and cannot edit published or delete review', () => {
   assert.equal(articlePermissions({ ...article, status: 'DRAFT' }, user('AUTHOR')).edit, true);
   assert.equal(articlePermissions({ ...article, status: 'PUBLISHED' }, user('AUTHOR')).edit, false);
   assert.equal(articlePermissions({ ...article, status: 'PENDING_REVIEW' }, user('AUTHOR')).delete, false);
+  assert.equal(articlePermissions({ ...article, status: 'PENDING_REVIEW' }, user('AUTHOR')).withdraw, true);
+  assert.equal(articlePermissions({ ...article, status: 'PENDING_REVIEW' }, user('AUTHOR', 8)).withdraw, false);
   assert.equal(articlePermissions({ ...article, status: 'DRAFT' }, user('AUTHOR', 8)).edit, false);
 });
 
