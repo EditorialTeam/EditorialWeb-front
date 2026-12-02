@@ -32,7 +32,7 @@ jobs:
   deploy:
     name: 🚀 Deploy Frontend to Server
     needs: [test]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     steps:
       - name: Deploy to Server via SSH

@@ -38,6 +38,11 @@ export interface RefreshResponse {
   refreshToken: string;
 }
 
+export interface AuthMeResponse {
+  role: AccountRole;
+  status: AccountStatus;
+}
+
 export interface LogoutRequest {
   refreshToken: string;
 }

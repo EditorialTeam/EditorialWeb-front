@@ -1,7 +1,7 @@
 import { request } from './client';
 import {
   AccountRegisterResponse,
-  AdminAccountResponse,
+  AuthMeResponse,
   LoginRequest,
   LoginResponse,
   LogoutRequest,
@@ -11,8 +11,8 @@ import {
 } from './types';
 
 export const authApi = {
-  me(): Promise<AdminAccountResponse> {
-    return request<AdminAccountResponse>('/api/auth/me', {
+  me(): Promise<AuthMeResponse> {
+    return request<AuthMeResponse>('/api/auth/me', {
       method: 'GET',
     });
   },

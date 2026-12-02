@@ -2,9 +2,29 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { AuthUser, LoginRequest, RegisterAccountRequest } from '../api/types';
 import { authApi } from '../api/authApi';
 import { apiCache } from '../api/apiCache';
-import { refreshSession } from '../api/client';
+import { userApi } from '../api/userApi';
+import {
+  markSessionVerified,
+  refreshSession,
+  resetSessionVerification,
+  verifySession,
+} from '../api/client';
 import { tokenStorage } from './tokenStorage';
 import { extractAuthUser, isTokenExpired } from '../utils/jwt';
+import {
+  AUTH_EXPIRED_EVENT,
+  AUTH_NOTICE_STORAGE_KEY,
+  AUTH_REFRESHED_EVENT,
+  AuthExpiredEventDetail,
+  AuthNotice,
+  hasAuthUserChanged,
+  mergeAuthUser,
+} from './sessionHelpers';
+
+interface SyncSessionOptions {
+  force?: boolean;
+  maxAgeMs?: number;
+}
 
 interface AuthContextType {
   user: AuthUser | null;
@@ -12,90 +32,120 @@ interface AuthContextType {
   isLoading: boolean;
   canWrite: boolean;
   canModerate: boolean;
+  authNotice: AuthNotice;
+  clearAuthNotice: () => void;
   login: (data: LoginRequest) => Promise<void>;
   register: (data: RegisterAccountRequest) => Promise<void>;
   logout: () => Promise<void>;
-  syncSession: (options?: { force?: boolean }) => Promise<void>;
+  syncSession: (options?: SyncSessionOptions) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
-const SYNC_THROTTLE_MS = 10_000;
-const SYNC_INTERVAL_MS = 30_000;
+
+function readInitialAuthNotice(): AuthNotice {
+  try {
+    return sessionStorage.getItem(AUTH_NOTICE_STORAGE_KEY) === 'banned' ? 'banned' : null;
+  } catch {
+    return null;
+  }
+}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [authNotice, setAuthNotice] = useState<AuthNotice>(readInitialAuthNotice);
   const userRef = useRef<AuthUser | null>(null);
-  const lastSyncAtRef = useRef(0);
   const syncInFlightRef = useRef<Promise<void> | null>(null);
+  const hydratedAccountIdRef = useRef<number | null>(null);
 
   useEffect(() => {
     userRef.current = user;
   }, [user]);
 
-  const syncSession = useCallback(async (options?: { force?: boolean }) => {
-    const token = tokenStorage.getAccessToken();
-    if (!token && !tokenStorage.getRefreshToken()) return;
-    const now = Date.now();
-    if (!options?.force && now - lastSyncAtRef.current < SYNC_THROTTLE_MS) {
-      return;
+  const clearAuthNotice = useCallback(() => {
+    setAuthNotice(null);
+    try {
+      sessionStorage.removeItem(AUTH_NOTICE_STORAGE_KEY);
+    } catch {
+      /* ignore */
     }
-    if (syncInFlightRef.current) {
-      return syncInFlightRef.current;
-    }
-
-    const run = (async () => {
-      try {
-        lastSyncAtRef.current = Date.now();
-        const me = await authApi.me();
-        if (me.status === 'BANNED') {
-          try { sessionStorage.setItem('editorial_auth_notice', 'banned'); } catch { /* ignore */ }
-          tokenStorage.clear();
-          apiCache.clear();
-          setUser(null);
-          return;
-        }
-
-        const current = userRef.current ?? tokenStorage.getUser();
-        const currentToken = tokenStorage.getAccessToken();
-        const tokenUser = currentToken ? extractAuthUser(currentToken, me.email) : null;
-        const roleChanged = Boolean(current && current.role !== me.role);
-
-        if (tokenUser && tokenUser.role !== me.role && tokenStorage.getRefreshToken()) {
-          await refreshSession();
-        }
-
-        if (roleChanged) {
-          apiCache.clear();
-        }
-
-        const nextUser: AuthUser = {
-          accountId: me.accountId,
-          username: me.username,
-          email: me.email,
-          role: me.role,
-        };
-
-        if (
-          !current ||
-          current.accountId !== nextUser.accountId ||
-          current.username !== nextUser.username ||
-          current.email !== nextUser.email ||
-          current.role !== nextUser.role
-        ) {
-          tokenStorage.setUser(nextUser);
-          setUser(nextUser);
-        }
-      } catch {
-        // Ignore transient network or 5xx errors during background session sync.
-      } finally {
-        syncInFlightRef.current = null;
-      }
-    })();
-
-    syncInFlightRef.current = run;
-    return run;
   }, []);
+
+  const hydrateProfileUsername = useCallback(async (accountId: number) => {
+    if (!accountId || hydratedAccountIdRef.current === accountId) return;
+    hydratedAccountIdRef.current = accountId;
+    try {
+      const profile = await userApi.getMe();
+      const token = tokenStorage.getAccessToken();
+      if (!token) return;
+      const current = userRef.current ?? tokenStorage.getUser();
+      if (!current || current.accountId !== accountId) return;
+      const nextUser = mergeAuthUser(current, current, profile.username);
+      if (hasAuthUserChanged(current, nextUser)) {
+        tokenStorage.setUser(nextUser);
+        setUser(nextUser);
+      }
+    } catch {
+      if (hydratedAccountIdRef.current === accountId) {
+        hydratedAccountIdRef.current = null;
+      }
+    }
+  }, []);
+
+  const syncSession = useCallback(
+    async (options?: SyncSessionOptions) => {
+      const token = tokenStorage.getAccessToken();
+      if (!token && !tokenStorage.getRefreshToken()) return;
+      if (syncInFlightRef.current) {
+        return syncInFlightRef.current;
+      }
+
+      const maxAgeMs = options?.force ? 0 : (options?.maxAgeMs ?? 5_000);
+
+      const run = (async () => {
+        try {
+          const me = await verifySession({ maxAgeMs });
+          if (!me) return;
+
+          const current = userRef.current ?? tokenStorage.getUser();
+          const refreshedToken = tokenStorage.getAccessToken();
+          if (!refreshedToken) return;
+
+          const parsed = extractAuthUser(refreshedToken, current?.email);
+          const baseUser = parsed ? { ...parsed, role: me.role } : current ? { ...current, role: me.role } : null;
+          if (!baseUser) return;
+
+          if (current && current.role !== me.role) {
+            apiCache.clear();
+          }
+
+          const nextUser = mergeAuthUser(baseUser, current);
+          if (hasAuthUserChanged(current, nextUser)) {
+            tokenStorage.setUser(nextUser);
+            setUser(nextUser);
+          }
+
+          if (nextUser.accountId && hydratedAccountIdRef.current !== nextUser.accountId) {
+            void hydrateProfileUsername(nextUser.accountId);
+          }
+        } catch (error) {
+          if ((error as { code?: string }).code === 'BANNED_ACCOUNT') {
+            apiCache.clear();
+            hydratedAccountIdRef.current = null;
+            setAuthNotice('banned');
+            setUser(null);
+          }
+          // Ignore transient network or 5xx errors during background session sync.
+        } finally {
+          syncInFlightRef.current = null;
+        }
+      })();
+
+      syncInFlightRef.current = run;
+      return run;
+    },
+    [hydrateProfileUsername]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -111,9 +161,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (accessToken && !isTokenExpired(accessToken)) {
           const parsedUser = extractAuthUser(accessToken, storedUser?.email);
           if (parsedUser && !cancelled) {
-            const mergedUser = storedUser && storedUser.accountId === parsedUser.accountId && storedUser.role === parsedUser.role
-              ? { ...parsedUser, username: storedUser.username || parsedUser.username, email: storedUser.email || parsedUser.email }
-              : parsedUser;
+            const mergedUser = mergeAuthUser(parsedUser, storedUser);
             tokenStorage.setUser(mergedUser);
             setUser(mergedUser);
             void syncSession({ force: true });
@@ -128,101 +176,104 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     };
     initialize();
-    // Listen for global auth expiration events from API client
-    const handleAuthExpired = () => {
+
+    const handleAuthExpired = (event: Event) => {
+      const detail = (event as CustomEvent<AuthExpiredEventDetail>).detail;
+      let isBanned = detail?.reason === 'banned';
+      if (!isBanned) {
+        try {
+          isBanned = sessionStorage.getItem(AUTH_NOTICE_STORAGE_KEY) === 'banned';
+        } catch {
+          /* ignore */
+        }
+      }
       apiCache.clear();
+      hydratedAccountIdRef.current = null;
+      if (isBanned) {
+        setAuthNotice('banned');
+      }
       setUser(null);
     };
+
     const handleAuthRefreshed = () => {
       const token = tokenStorage.getAccessToken();
       const stored = tokenStorage.getUser();
-      const currentUser = token && extractAuthUser(token, stored?.email);
+      const currentUser = token ? extractAuthUser(token, stored?.email) : null;
       if (currentUser) {
-        const merged = stored && stored.accountId === currentUser.accountId
-          ? { ...currentUser, username: stored.username || currentUser.username, email: stored.email || currentUser.email }
-          : currentUser;
+        const merged = mergeAuthUser(currentUser, stored);
         tokenStorage.setUser(merged);
         setUser(merged);
       }
     };
+
     const handleStorage = (event: StorageEvent) => {
       if (event.key !== 'editorial_access_token' && event.key !== 'editorial_user') return;
       const token = tokenStorage.getAccessToken();
       const stored = tokenStorage.getUser();
       if (!token) {
         apiCache.clear();
+        resetSessionVerification();
+        hydratedAccountIdRef.current = null;
         setUser(null);
         return;
       }
       const parsed = extractAuthUser(token, stored?.email);
       if (parsed) {
-        const merged = stored && stored.accountId === parsed.accountId
-          ? { ...parsed, username: stored.username || parsed.username, email: stored.email || parsed.email }
-          : parsed;
+        const merged = mergeAuthUser(parsed, stored);
         if (userRef.current && userRef.current.role !== merged.role) {
           apiCache.clear();
         }
         setUser(merged);
       }
     };
-    window.addEventListener('editorial_auth_expired', handleAuthExpired);
-    window.addEventListener('editorial_auth_refreshed', handleAuthRefreshed);
+
+    window.addEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+    window.addEventListener(AUTH_REFRESHED_EVENT, handleAuthRefreshed);
     window.addEventListener('storage', handleStorage);
     return () => {
       cancelled = true;
-      window.removeEventListener('editorial_auth_expired', handleAuthExpired);
-      window.removeEventListener('editorial_auth_refreshed', handleAuthRefreshed);
+      window.removeEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+      window.removeEventListener(AUTH_REFRESHED_EVENT, handleAuthRefreshed);
       window.removeEventListener('storage', handleStorage);
     };
   }, [syncSession]);
 
   useEffect(() => {
     if (!user) return;
-    const handleVisibilityOrFocus = () => {
-      if (document.visibilityState === 'visible') {
-        void syncSession();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        resetSessionVerification();
+      } else if (document.visibilityState === 'visible') {
+        void syncSession({ maxAgeMs: 3_000 });
       }
     };
-    window.addEventListener('focus', handleVisibilityOrFocus);
-    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
-    const intervalId = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void syncSession();
-      }
-    }, SYNC_INTERVAL_MS);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
-      window.removeEventListener('focus', handleVisibilityOrFocus);
-      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
-      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [user?.accountId, syncSession]);
 
   const login = async (data: LoginRequest) => {
-    setIsLoading(true);
-    try {
-      const res = await authApi.login(data);
-      tokenStorage.setAccessToken(res.accessToken);
-      tokenStorage.setRefreshToken(res.refreshToken);
+    const res = await authApi.login(data);
+    tokenStorage.setAccessToken(res.accessToken);
+    tokenStorage.setRefreshToken(res.refreshToken);
 
-      const parsedUser = extractAuthUser(res.accessToken, data.email);
-      if (!parsedUser) throw new Error('Сервер вернул некорректный токен входа.');
+    const parsedUser = extractAuthUser(res.accessToken, data.email);
+    if (!parsedUser) throw new Error('Сервер вернул некорректный токен входа.');
 
-      tokenStorage.setUser(parsedUser);
-      apiCache.clear();
-      setUser(parsedUser);
-      void syncSession({ force: true });
-    } finally {
-      setIsLoading(false);
+    clearAuthNotice();
+    tokenStorage.setUser(parsedUser);
+    apiCache.clear();
+    hydratedAccountIdRef.current = null;
+    markSessionVerified({ role: parsedUser.role, status: 'ACTIVE' });
+    setUser(parsedUser);
+    if (parsedUser.accountId) {
+      void hydrateProfileUsername(parsedUser.accountId);
     }
   };
 
   const register = async (data: RegisterAccountRequest) => {
-    setIsLoading(true);
-    try {
-      await authApi.register(data);
-    } finally {
-      setIsLoading(false);
-    }
+    await authApi.register(data);
   };
 
   const logout = async () => {
@@ -234,6 +285,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         console.warn('Logout request failed:', e);
       }
     }
+    clearAuthNotice();
+    resetSessionVerification();
+    hydratedAccountIdRef.current = null;
     tokenStorage.clear();
     apiCache.clear();
     setUser(null);
@@ -254,6 +308,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isLoading,
         canWrite,
         canModerate,
+        authNotice,
+        clearAuthNotice,
         login,
         register,
         logout,

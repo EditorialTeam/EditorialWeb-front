@@ -1,7 +1,18 @@
+import {
+  AUTH_EXPIRED_EVENT,
+  AUTH_NOTICE_STORAGE_KEY,
+  AUTH_REFRESHED_EVENT,
+} from '../auth/sessionHelpers';
 import { tokenStorage } from '../auth/tokenStorage';
-import { ApiError, RefreshResponse } from './types';
+import { parseJwtPayload } from '../utils/jwt';
+import { ApiError, AuthMeResponse, RefreshResponse } from './types';
 
 let refreshPromise: Promise<void> | null = null;
+let verifyPromise: Promise<AuthMeResponse | null> | null = null;
+let lastVerifiedAt = 0;
+let lastVerifiedMe: AuthMeResponse | null = null;
+
+const MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 const PUBLIC_AUTH_ENDPOINTS = new Set([
   '/api/auth/login',
@@ -13,6 +24,44 @@ const PUBLIC_AUTH_ENDPOINTS = new Set([
 function isPublicAuthEndpoint(endpoint: string): boolean {
   const path = endpoint.split('?')[0];
   return PUBLIC_AUTH_ENDPOINTS.has(path);
+}
+
+function isAuthEndpoint(endpoint: string): boolean {
+  const path = endpoint.split('?')[0];
+  return path.startsWith('/api/auth/');
+}
+
+function isMutationMethod(method?: string): boolean {
+  return MUTATION_METHODS.has((method || 'GET').toUpperCase());
+}
+
+export function markSessionVerified(me?: AuthMeResponse): void {
+  lastVerifiedAt = Date.now();
+  if (me) {
+    lastVerifiedMe = me;
+  }
+}
+
+export function resetSessionVerification(): void {
+  lastVerifiedAt = 0;
+  lastVerifiedMe = null;
+}
+
+export function terminateBannedSession(): Error & { status: number; code: string } {
+  try {
+    sessionStorage.setItem(AUTH_NOTICE_STORAGE_KEY, 'banned');
+  } catch {
+    /* ignore */
+  }
+  tokenStorage.clear();
+  resetSessionVerification();
+  window.dispatchEvent(
+    new CustomEvent(AUTH_EXPIRED_EVENT, { detail: { reason: 'banned' } })
+  );
+  return Object.assign(
+    new Error('Ваш аккаунт заблокирован администратором. Вход невозможен.'),
+    { status: 403, code: 'BANNED_ACCOUNT' }
+  );
 }
 
 function formatErrorMessage(data: ApiError | undefined, status: number): string {
@@ -82,15 +131,25 @@ export async function refreshSession(): Promise<void> {
       const data: RefreshResponse = await response.json();
       tokenStorage.setAccessToken(data.accessToken);
       tokenStorage.setRefreshToken(data.refreshToken);
-      window.dispatchEvent(new CustomEvent('editorial_auth_refreshed'));
+      const payload = parseJwtPayload(data.accessToken);
+      markSessionVerified(
+        payload?.role ? { role: payload.role, status: 'ACTIVE' } : undefined
+      );
+      window.dispatchEvent(new CustomEvent(AUTH_REFRESHED_EVENT));
     })().catch((error) => {
-      if ((error as { code?: string }).code === 'BANNED_ACCOUNT') {
-        try { sessionStorage.setItem('editorial_auth_notice', 'banned'); } catch { /* ignore */ }
+      const isBanned = (error as { code?: string }).code === 'BANNED_ACCOUNT';
+      if (isBanned) {
+        try { sessionStorage.setItem(AUTH_NOTICE_STORAGE_KEY, 'banned'); } catch { /* ignore */ }
       }
       // A temporary server/network failure does not invalidate the refresh token.
       if (error.status === 401 || error.status === 403 || !tokenStorage.getRefreshToken()) {
         tokenStorage.clear();
-        window.dispatchEvent(new CustomEvent('editorial_auth_expired'));
+        resetSessionVerification();
+        window.dispatchEvent(
+          new CustomEvent(AUTH_EXPIRED_EVENT, {
+            detail: { reason: isBanned ? 'banned' : 'expired' },
+          })
+        );
       }
       throw error;
     }).finally(() => { refreshPromise = null; });
@@ -98,8 +157,54 @@ export async function refreshSession(): Promise<void> {
   return refreshPromise;
 }
 
+export async function verifySession(options?: { maxAgeMs?: number }): Promise<AuthMeResponse | null> {
+  const accessToken = tokenStorage.getAccessToken();
+  const refreshToken = tokenStorage.getRefreshToken();
+  if (!accessToken && !refreshToken) return null;
+
+  const maxAgeMs = options?.maxAgeMs ?? 0;
+  if (
+    maxAgeMs > 0 &&
+    lastVerifiedMe &&
+    lastVerifiedAt > 0 &&
+    Date.now() - lastVerifiedAt < maxAgeMs
+  ) {
+    return lastVerifiedMe;
+  }
+
+  if (!verifyPromise) {
+    verifyPromise = (async () => {
+      const me = await request<AuthMeResponse>('/api/auth/me', { method: 'GET' });
+      if (me.status === 'BANNED') {
+        throw terminateBannedSession();
+      }
+
+      const currentToken = tokenStorage.getAccessToken();
+      const payload = currentToken ? parseJwtPayload(currentToken) : null;
+      if (payload?.role && payload.role !== me.role && tokenStorage.getRefreshToken()) {
+        await refreshSession();
+      }
+
+      markSessionVerified(me);
+      return me;
+    })().finally(() => {
+      verifyPromise = null;
+    });
+  }
+
+  return verifyPromise;
+}
+
 export async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const isPublicAuth = isPublicAuthEndpoint(endpoint);
+  if (
+    !isAuthEndpoint(endpoint) &&
+    isMutationMethod(options.method) &&
+    tokenStorage.getAccessToken()
+  ) {
+    await verifySession({ maxAgeMs: 0 });
+  }
+
   const send = () => {
     const headers = new Headers(options.headers);
     if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
@@ -119,7 +224,8 @@ export async function request<T>(endpoint: string, options: RequestInit = {}): P
       response = await send();
       if (response.status === 401 && !(await isNonAuthSessionError(response))) {
         tokenStorage.clear();
-        window.dispatchEvent(new CustomEvent('editorial_auth_expired'));
+        resetSessionVerification();
+        window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT, { detail: { reason: 'expired' } }));
       }
     }
   } catch (error) {
@@ -128,7 +234,13 @@ export async function request<T>(endpoint: string, options: RequestInit = {}): P
     }
     throw error;
   }
-  if (!response.ok) throw await responseError(response);
+  if (!response.ok) {
+    const err = await responseError(response);
+    if (!isPublicAuth && (err as { code?: string }).code === 'BANNED_ACCOUNT') {
+      throw terminateBannedSession();
+    }
+    throw err;
+  }
   if (response.status === 204) return undefined as T;
   const text = await response.text();
   return (text ? JSON.parse(text) : undefined) as T;
