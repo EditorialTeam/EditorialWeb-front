@@ -17,6 +17,6 @@ export function articlePermissions(article: ArticleResponse, user: AuthUser | nu
     submit: Boolean(writer && owner && (status === 'DRAFT' || status === 'REJECTED' || status === 'ARCHIVED')),
     archive: Boolean((moderator || author) && status === 'PUBLISHED'),
     moderate: Boolean(moderator && status === 'PENDING_REVIEW'),
-    withdraw: Boolean(moderator && status === 'PENDING_REVIEW'),
+    withdraw: Boolean((moderator || author) && status === 'PENDING_REVIEW'),
   };
 }

@@ -328,7 +328,7 @@ export const ReaderPage: React.FC = () => {
 
         <ArticleMedia key={article.id} articleId={article.id} />
         {/* Article Reactions */}
-        <ArticleReactions articleId={article.id} />
+        <ArticleReactions articleId={article.id} isPublished={article.status === 'PUBLISHED'} />
 
         {/* Comments Section */}
         <CommentsSection

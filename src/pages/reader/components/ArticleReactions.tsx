@@ -4,7 +4,7 @@ import { reactionsApi } from '@/core/api/reactionsApi';
 import { useAuth } from '@/core/auth/AuthContext';
 import { reactionOptions } from '@/core/api/reactionOptions';
 
-export function ArticleReactions({ articleId }: { articleId: number }) {
+export function ArticleReactions({ articleId, isPublished = true }: { articleId: number; isPublished?: boolean }) {
   const { user, isAuthenticated } = useAuth();
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [selected, setSelected] = useState<ReactionType | null>(null);
@@ -17,12 +17,12 @@ export function ArticleReactions({ articleId }: { articleId: number }) {
     let saved: ReactionType | null = null;
     try { const value = localStorage.getItem(storageKey); if (reactionOptions.some(item => item.type === value)) saved = value as ReactionType; } catch { /* Storage may be unavailable. */ }
     setSelected(isAuthenticated ? saved : null); setCounts({}); setError(null); setLoading(true);
-    if (isAuthenticated) reactionsApi.getReactions(articleId).then(data => { if (active) setCounts(data.reactions); }).catch((err: Error) => { if (active) setError(err.message); }).finally(() => { if (active) setLoading(false); });
+    if (isAuthenticated && isPublished) reactionsApi.getReactions(articleId).then(data => { if (active) setCounts(data.reactions); }).catch((err: Error) => { if (active) setError(err.message); }).finally(() => { if (active) setLoading(false); });
     else setLoading(false);
     return () => { active = false; };
-  }, [articleId, user?.accountId, isAuthenticated, storageKey]);
+  }, [articleId, user?.accountId, isAuthenticated, isPublished, storageKey]);
   const change = async (type: ReactionType | null) => {
-    if (!isAuthenticated || busy) return;
+    if (!isAuthenticated || !isPublished || busy) return;
     setBusy(true); setError(null);
     try {
       if (type) { const result = await reactionsApi.putReaction(articleId, type); setSelected(result.reactionType); }
@@ -35,14 +35,16 @@ export function ArticleReactions({ articleId }: { articleId: number }) {
   return (
     <section className="my-8 border-y border-outline-variant py-5 space-y-3" aria-label="Реакции">
       <h2 className="text-base font-semibold">Реакции</h2>
-      {loading ? <p className="text-sm text-secondary">Загрузка реакций…</p> : (
+      {!isPublished ? (
+        <p className="text-sm text-secondary">Реакции доступны после публикации статьи.</p>
+      ) : loading ? <p className="text-sm text-secondary">Загрузка реакций…</p> : (
         <div className="flex flex-wrap items-center gap-2">
           {reactionOptions.map(item => (
             <button
               key={item.type}
               type="button"
               className={`reaction-button${selected === item.type ? ' reaction-button--selected' : ''}`}
-              disabled={busy || !isAuthenticated}
+              disabled={busy || !isAuthenticated || !isPublished}
               aria-pressed={selected === item.type}
               aria-label={`${item.label}: ${counts[item.type] ?? 0}`}
               title={item.label}

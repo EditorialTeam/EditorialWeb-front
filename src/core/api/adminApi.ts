@@ -53,6 +53,22 @@ export const adminApi = {
     return result;
   },
 
+  async banAccount(accountId: number): Promise<void> {
+    await request<void>(`/api/admin/accounts/${accountId}/ban`, {
+      method: 'POST',
+    });
+    apiCache.invalidate('admin:accounts:');
+    apiCache.invalidate(`admin:account:${accountId}`);
+  },
+
+  async unbanAccount(accountId: number): Promise<void> {
+    await request<void>(`/api/admin/accounts/${accountId}/unban`, {
+      method: 'POST',
+    });
+    apiCache.invalidate('admin:accounts:');
+    apiCache.invalidate(`admin:account:${accountId}`);
+  },
+
   getProfiles(
     page = 0,
     size = 50,

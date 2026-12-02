@@ -17,6 +17,14 @@ export function AuthPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem('editorial_auth_notice') === 'banned') {
+        sessionStorage.removeItem('editorial_auth_notice');
+        setError('Ваш аккаунт заблокирован администратором. Вход невозможен.');
+      }
+    } catch { /* ignore */ }
+  }, []);
   useEffect(() => { if (isAuthenticated) navigate('/', { replace: true }); }, [isAuthenticated, navigate]);
   const submit = async (event: React.FormEvent) => {
     event.preventDefault(); setBusy(true); setError(null); setSuccess(null);
@@ -27,7 +35,13 @@ export function AuthPage() {
       } else await login({ email: email.trim(), password });
     } catch (err) {
       const problem = err as Error & { code?: string };
-      setError(problem.code === 'ACCOUNT_STILL_PENDING' ? 'Профиль ещё создаётся. Повторите вход через несколько секунд.' : problem.message);
+      if (problem.code === 'ACCOUNT_STILL_PENDING') {
+        setError('Профиль ещё создаётся. Повторите вход через несколько секунд.');
+      } else if (problem.code === 'BANNED_ACCOUNT') {
+        setError('Ваш аккаунт заблокирован администратором. Вход невозможен.');
+      } else {
+        setError(problem.message);
+      }
     } finally { setBusy(false); }
   };
   return <div className="min-h-screen bg-background flex flex-col px-4 py-8"><header className="w-full max-w-5xl mx-auto"><Link to="/" className="text-xl font-bold tracking-tight">Editorial</Link></header><main className="my-auto py-12 w-full max-w-md mx-auto"><form onSubmit={submit} className="bg-surface rounded-xl border border-outline-variant p-6 sm:p-8 space-y-5"><h1 className="text-2xl font-bold">{register ? 'Создать аккаунт' : 'Войти в аккаунт'}</h1>

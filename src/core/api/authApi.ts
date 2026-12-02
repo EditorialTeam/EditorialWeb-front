@@ -1,6 +1,7 @@
 import { request } from './client';
 import {
   AccountRegisterResponse,
+  AdminAccountResponse,
   LoginRequest,
   LoginResponse,
   LogoutRequest,
@@ -10,6 +11,11 @@ import {
 } from './types';
 
 export const authApi = {
+  me(): Promise<AdminAccountResponse> {
+    return request<AdminAccountResponse>('/api/auth/me', {
+      method: 'GET',
+    });
+  },
   register(data: RegisterAccountRequest): Promise<AccountRegisterResponse> {
     return request<AccountRegisterResponse>('/api/auth/register', {
       method: 'POST',
