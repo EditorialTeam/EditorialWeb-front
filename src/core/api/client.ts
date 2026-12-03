@@ -17,6 +17,7 @@ const MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const PUBLIC_AUTH_ENDPOINTS = new Set([
   '/api/auth/login',
   '/api/auth/register',
+  '/api/auth/verify',
   '/api/auth/refresh',
   '/api/auth/logout',
 ]);
@@ -68,13 +69,20 @@ function formatErrorMessage(data: ApiError | undefined, status: number): string 
   const codeMessages: Record<string, string> = {
     BANNED_ACCOUNT: 'Ваш аккаунт заблокирован администратором. Вход невозможен.',
     INVALID_CREDENTIALS: 'Неверный email или пароль.',
-    ACCOUNT_STILL_PENDING: 'Профиль ещё создаётся. Повторите попытку через несколько секунд.',
+    ACCOUNT_STILL_PENDING: 'Аккаунт ещё не активирован: подтвердите email по коду из письма или подождите несколько секунд, пока создаётся профиль.',
     ACCOUNT_NOT_FOUND: 'Учётная запись не найдена.',
     CONFLICT: 'Аккаунт с таким email или именем пользователя уже существует.',
     INVALID_ACCOUNT_STATUS: 'Операция недоступна для текущего статуса аккаунта.',
+    INVALID_CODE: 'Неверный код подтверждения. Проверьте цифры и попробуйте ещё раз.',
     UPLOAD_ERROR: 'Не удалось загрузить файл на сервер. Повторите попытку позже.',
     INCORRECT_ARTICLE_STATUS: 'Действие недоступно в текущем статусе статьи.',
   };
+
+  if (data?.code === 'CODE_NOT_SENT') {
+    return status >= 500
+      ? 'Не удалось отправить письмо с кодом подтверждения. Попробуйте позже.'
+      : 'Превышено количество попыток ввода кода.';
+  }
 
   if (data?.code === 'VALIDATION_ERROR') {
     const fieldMessages = data.errors ? Object.values(data.errors).filter(Boolean) : [];
