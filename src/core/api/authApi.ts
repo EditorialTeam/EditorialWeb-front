@@ -1,6 +1,5 @@
 import { request } from './client';
 import {
-  AccountRegisterResponse,
   AuthMeResponse,
   LoginRequest,
   LoginResponse,
@@ -8,6 +7,7 @@ import {
   RefreshRequest,
   RefreshResponse,
   RegisterAccountRequest,
+  VerifyEmailRequest,
 } from './types';
 
 export const authApi = {
@@ -16,14 +16,24 @@ export const authApi = {
       method: 'GET',
     });
   },
-  register(data: RegisterAccountRequest): Promise<AccountRegisterResponse> {
-    return request<AccountRegisterResponse>('/api/auth/register', {
+  register(data: RegisterAccountRequest): Promise<void> {
+    return request<void>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify({
         username: data.username.trim(),
-        displayName: data.displayName?.trim(),
+        displayName: data.displayName.trim(),
         email: data.email.toLowerCase().trim(),
         password: data.password,
+      }),
+    });
+  },
+
+  verifyEmail(data: VerifyEmailRequest): Promise<void> {
+    return request<void>('/api/auth/verify', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: data.email.toLowerCase().trim(),
+        emailCode: data.emailCode.trim(),
       }),
     });
   },
