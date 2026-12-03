@@ -113,13 +113,17 @@ export const EmailVerificationModal: React.FC<EmailVerificationModalProps> = ({
     >
       <form onSubmit={handleSubmit} className="space-y-5">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-surface-container flex items-center justify-center shrink-0 text-on-surface">
+          <div className="w-10 h-10 rounded-xl bg-surface-container flex items-center justify-center shrink-0 text-on-surface mt-0.5">
             <MailCheck className="w-5 h-5" />
           </div>
-          <div className="text-sm text-secondary leading-relaxed">
-            Мы отправили 6-значный код на{' '}
-            <span className="font-semibold text-on-surface break-all">{email}</span>.
-            Введите его ниже или вставьте из письма.
+          <div className="min-w-0 flex-1 space-y-1.5 text-sm text-secondary leading-relaxed">
+            <p>Мы отправили 6-значный код на адрес:</p>
+            <p className="inline-block max-w-full rounded-lg bg-surface-container px-2.5 py-1 font-medium text-on-surface [overflow-wrap:anywhere]">
+              {email}
+            </p>
+            <p className="text-xs text-on-surface-variant">
+              Введите код ниже или вставьте его целиком из письма.
+            </p>
           </div>
         </div>
 
