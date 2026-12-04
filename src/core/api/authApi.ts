@@ -7,6 +7,7 @@ import {
   RefreshRequest,
   RefreshResponse,
   RegisterAccountRequest,
+  ResendEmailRequest,
   VerifyEmailRequest,
 } from './types';
 
@@ -35,6 +36,13 @@ export const authApi = {
         email: data.email.toLowerCase().trim(),
         emailCode: data.emailCode.trim(),
       }),
+    });
+  },
+
+  resendEmail(data: ResendEmailRequest): Promise<void> {
+    return request<void>('/api/auth/resend', {
+      method: 'POST',
+      body: JSON.stringify({ email: data.email.toLowerCase().trim() }),
     });
   },
 

@@ -1,5 +1,6 @@
 import { apiCache, CacheLoadOptions } from './apiCache';
 import { request } from './client';
+import { tokenStorage } from '../auth/tokenStorage';
 import { parseArticle, parseArticlePage } from './articleList';
 import {
   ArticleResponse,
@@ -98,7 +99,7 @@ export const articlesApi = {
         } catch (error) {
           // The backend allows /my to return an editor's own draft even when
           // the separate GET-by-ID visibility rule denies it.
-          if ((error as { status?: number }).status === 403) {
+          if ((error as { status?: number }).status === 403 && tokenStorage.getAccessToken()) {
             const ownArticle = (await articlesApi.getAll('my')).find((article) => article.id === id);
             if (ownArticle) return ownArticle;
           }

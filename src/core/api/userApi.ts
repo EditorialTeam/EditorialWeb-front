@@ -3,6 +3,10 @@ import { request } from './client';
 import { UserProfile, PatchProfileRequest, PatchProfileResponse } from './types';
 
 export const userApi = {
+  getById(accountId: number): Promise<UserProfile> {
+    return request<UserProfile>(`/api/users/${accountId}`, { method: 'GET' });
+  },
+
   getMe(options?: CacheLoadOptions<UserProfile>): Promise<UserProfile> {
     return apiCache.load(
       'user:me',

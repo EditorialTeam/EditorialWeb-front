@@ -18,6 +18,7 @@ const PUBLIC_AUTH_ENDPOINTS = new Set([
   '/api/auth/login',
   '/api/auth/register',
   '/api/auth/verify',
+  '/api/auth/resend',
   '/api/auth/refresh',
   '/api/auth/logout',
 ]);
@@ -65,15 +66,35 @@ export function terminateBannedSession(): Error & { status: number; code: string
   );
 }
 
-function formatErrorMessage(data: ApiError | undefined, status: number): string {
+function formatErrorMessage(data: ApiError | undefined, status: number, endpoint: string): string {
+  const path = endpoint.split('?')[0];
+  if (path === '/api/auth/login' && (
+    data?.code === 'INVALID_CREDENTIALS' || data?.code === 'ACCOUNT_NOT_FOUND' ||
+    (status === 401 && !data?.code)
+  )) {
+    return 'Неверный email или пароль. Проверьте данные и попробуйте ещё раз.';
+  }
+  if (data?.code === 'TIMED_OUT') {
+    return path === '/api/auth/register'
+      ? 'Повторная регистрация доступна через 20 минут после последней отправки кода. Если вы уже регистрировались, войдите и откройте окно подтверждения почты.'
+      : path === '/api/auth/resend'
+        ? 'Пока нельзя отправить новый код. Между письмами должна пройти минута, а после исчерпания попыток — 10 минут. Попробуйте позже.'
+        : 'Подтверждение временно заблокировано. Подождите до 10 минут и попробуйте ещё раз.';
+  }
+  if (data?.code === 'CONFLICT' && (path === '/api/auth/verify' || path === '/api/auth/resend')) {
+    return 'Подтверждение почты для этого аккаунта уже завершено. Закройте окно и попробуйте войти. Создание профиля может занять несколько секунд.';
+  }
   const codeMessages: Record<string, string> = {
     BANNED_ACCOUNT: 'Ваш аккаунт заблокирован администратором. Вход невозможен.',
     INVALID_CREDENTIALS: 'Неверный email или пароль.',
     ACCOUNT_STILL_PENDING: 'Аккаунт ещё не активирован: подтвердите email по коду из письма или подождите несколько секунд, пока создаётся профиль.',
     ACCOUNT_NOT_FOUND: 'Учётная запись не найдена.',
+    USER_NOT_FOUND: 'Профиль пользователя не найден.',
     CONFLICT: 'Аккаунт с таким email или именем пользователя уже существует.',
     INVALID_ACCOUNT_STATUS: 'Операция недоступна для текущего статуса аккаунта.',
     INVALID_CODE: 'Неверный код подтверждения. Проверьте цифры и попробуйте ещё раз.',
+    CODE_EXPIRED: 'Срок действия кода истёк. Нажмите «Отправить код повторно» и введите новый код из письма.',
+    INVALID_REFRESH_TOKEN: 'Сессия истекла. Войдите в аккаунт снова.',
     UPLOAD_ERROR: 'Не удалось загрузить файл на сервер. Повторите попытку позже.',
     INCORRECT_ARTICLE_STATUS: 'Действие недоступно в текущем статусе статьи.',
   };
@@ -81,7 +102,7 @@ function formatErrorMessage(data: ApiError | undefined, status: number): string 
   if (data?.code === 'CODE_NOT_SENT') {
     return status >= 500
       ? 'Не удалось отправить письмо с кодом подтверждения. Попробуйте позже.'
-      : 'Превышено количество попыток ввода кода.';
+      : 'Превышено количество попыток ввода кода. Подтверждение и отправка писем заблокированы на 10 минут.';
   }
 
   if (data?.code === 'VALIDATION_ERROR') {
@@ -97,16 +118,18 @@ function formatErrorMessage(data: ApiError | undefined, status: number): string 
   }
 
   const statusMessages: Record<number, string> = {
+    400: 'Проверьте введённые данные и попробуйте ещё раз.',
     401: 'Войдите в аккаунт, чтобы продолжить.',
     403: 'Недостаточно прав для этого действия.',
     404: 'Материал не найден.',
     409: 'Действие недоступно в текущем статусе статьи.',
+    429: 'Слишком много запросов. Подождите немного и попробуйте ещё раз.',
     500: 'Сервер временно недоступен. Повторите попытку позже.',
     502: 'Не удалось связаться с сервером. Проверьте, запущен ли EditorialWeb.',
     503: 'Сервис временно недоступен. Повторите попытку позже.',
   };
 
-  return data?.message || statusMessages[status] || 'Ошибка запроса';
+  return statusMessages[status] || 'Не удалось выполнить запрос. Повторите попытку позже.';
 }
 
 async function isNonAuthSessionError(response: Response): Promise<boolean> {
@@ -118,10 +141,10 @@ async function isNonAuthSessionError(response: Response): Promise<boolean> {
   }
 }
 
-async function responseError(response: Response): Promise<Error> {
+async function responseError(response: Response, endpoint: string): Promise<Error> {
   let data: ApiError | undefined;
   try { data = await response.json(); } catch { /* Security errors may have no JSON body. */ }
-  return Object.assign(new Error(formatErrorMessage(data, response.status)), {
+  return Object.assign(new Error(formatErrorMessage(data, response.status, endpoint)), {
     status: response.status, code: data?.code, errors: data?.errors,
   });
 }
@@ -135,7 +158,7 @@ export async function refreshSession(): Promise<void> {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken }),
       });
-      if (!response.ok) throw await responseError(response);
+      if (!response.ok) throw await responseError(response, '/api/auth/refresh');
       const data: RefreshResponse = await response.json();
       tokenStorage.setAccessToken(data.accessToken);
       tokenStorage.setRefreshToken(data.refreshToken);
@@ -243,7 +266,7 @@ export async function request<T>(endpoint: string, options: RequestInit = {}): P
     throw error;
   }
   if (!response.ok) {
-    const err = await responseError(response);
+    const err = await responseError(response, endpoint);
     if (!isPublicAuth && (err as { code?: string }).code === 'BANNED_ACCOUNT') {
       throw terminateBannedSession();
     }

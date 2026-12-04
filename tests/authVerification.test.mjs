@@ -99,3 +99,57 @@ test('verifyEmail maps INVALID_CODE, CODE_NOT_SENT (400 vs 500), and ACCOUNT_NOT
     (err) => err.code === 'ACCOUNT_NOT_FOUND' && /Учётная запись не найдена/.test(err.message)
   );
 });
+
+test('resendEmail normalizes the email, omits stale tokens and handles 204', async () => {
+  localStorage.setItem('editorial_access_token', 'stale-token');
+  localStorage.setItem('editorial_refresh_token', 'stale-refresh');
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push(url);
+    assert.equal(url, '/api/auth/resend');
+    assert.equal(options.method, 'POST');
+    assert.equal(options.headers.get('Authorization'), null);
+    assert.deepEqual(JSON.parse(options.body), { email: 'alice@example.com' });
+    return new Response(null, { status: 204 });
+  };
+  assert.equal(await authApi.resendEmail({ email: ' ALICE@Example.COM ' }), undefined);
+  assert.deepEqual(calls, ['/api/auth/resend']);
+});
+
+test('login explains invalid passwords and missing accounts without refreshing stale sessions', async () => {
+  localStorage.setItem('editorial_refresh_token', 'stale-refresh');
+  for (const [status, code] of [[400, 'INVALID_CREDENTIALS'], [404, 'ACCOUNT_NOT_FOUND'], [401, undefined]]) {
+    globalThis.fetch = async (url) => {
+      assert.equal(url, '/api/auth/login');
+      return json(code ? { code, message: 'Internal English error' } : {}, status);
+    };
+    await assert.rejects(
+      authApi.login({ email: 'alice@example.com', password: 'x' }),
+      (error) => error.status === status && /Неверный email или пароль/.test(error.message)
+    );
+    assert.equal(localStorage.getItem('editorial_refresh_token'), 'stale-refresh');
+  }
+});
+
+test('verification and resend explain expiration, throttling, lockout and completed verification', async () => {
+  const cases = [
+    ['verifyEmail', 403, 'CODE_EXPIRED', /Срок действия кода истёк/],
+    ['verifyEmail', 403, 'TIMED_OUT', /до 10 минут/],
+    ['resendEmail', 403, 'TIMED_OUT', /Между письмами должна пройти минута/],
+    ['resendEmail', 500, 'CODE_NOT_SENT', /Не удалось отправить письмо/],
+    ['resendEmail', 409, 'CONFLICT', /подтверждение почты.*завершено/i],
+    ['verifyEmail', 409, 'CONFLICT', /попробуйте войти/],
+  ];
+  for (const [method, status, code, message] of cases) {
+    globalThis.fetch = async () => json({ code, message: 'Internal English error' }, status);
+    await assert.rejects(
+      authApi[method]({ email: 'alice@example.com', emailCode: '012345' }),
+      (error) => error.code === code && error.status === status && message.test(error.message)
+    );
+  }
+});
+
+test('unknown server errors produce a readable fallback without internal details', async () => {
+  globalThis.fetch = async () => json({ message: 'Internal SMTP stack trace' }, 500);
+  await assert.rejects(authApi.resendEmail({ email: 'alice@example.com' }), /Сервер временно недоступен/);
+});

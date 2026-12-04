@@ -51,7 +51,7 @@ const STATUS_FILTER_OPTIONS: SelectOption[] = [
   { value: 'ACTIVE', label: 'Активные' },
   { value: 'BANNED', label: 'Заблокированные' },
   { value: 'PENDING', label: 'Ожидающие' },
-  { value: 'AWAITING_VERIFICATION', label: 'Ожидает подтверждения' },
+  { value: 'AWAIT_VERIFICATION', label: 'Ожидает подтверждения' },
 ];
 
 const STATUS_BADGE: Record<AccountStatus, { label: string; className: string }> = {
@@ -67,7 +67,7 @@ const STATUS_BADGE: Record<AccountStatus, { label: string; className: string }> 
     label: 'Ожидает',
     className: 'bg-amber-500/10 text-amber-700 border border-amber-500/20',
   },
-  AWAITING_VERIFICATION: {
+  AWAIT_VERIFICATION: {
     label: 'Не подтверждён',
     className: 'bg-amber-500/10 text-amber-700 border border-amber-500/20',
   },
@@ -555,11 +555,11 @@ export const AdminPanelPage: React.FC = () => {
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                disabled={acc.status === 'PENDING' || acc.status === 'AWAITING_VERIFICATION'}
+                                disabled={acc.status === 'PENDING' || acc.status === 'AWAIT_VERIFICATION'}
                                 onClick={() => setModerationTarget({ account: acc, action: 'ban' })}
                                 className="text-error hover:bg-error/10"
                                 title={
-                                  acc.status === 'PENDING' || acc.status === 'AWAITING_VERIFICATION'
+                                  acc.status === 'PENDING' || acc.status === 'AWAIT_VERIFICATION'
                                     ? 'Нельзя заблокировать неподтверждённый аккаунт'
                                     : 'Заблокировать аккаунт'
                                 }
