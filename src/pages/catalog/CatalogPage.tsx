@@ -1,17 +1,16 @@
+import { articleTimestamp } from '@/core/utils/articleDate';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { articlesApi } from '@/core/api/articlesApi';
 import { ArticleResponse, ArticleScope } from '@/core/api/types';
-import { profileStorage } from '@/core/profile/profileStorage';
 import { useAuth } from '@/core/auth/AuthContext';
 import { ArticleCard } from './ArticleCard';
 import { Button } from '@/components/ui/Button';
+import { Pagination } from '@/components/ui/Pagination';
 import { Select, SelectOption } from '@/components/ui/Select';
 import {
   Search,
   PenSquare,
-  ChevronLeft,
-  ChevronRight,
   BookOpen,
   RefreshCw,
   X,
@@ -23,7 +22,7 @@ import {
 } from 'lucide-react';
 
 export const CatalogPage: React.FC = () => {
-  const { canWrite, canModerate, isMockMode, isAuthenticated, isLoading: authLoading } = useAuth();
+  const { canWrite, canModerate, isAuthenticated, isLoading: authLoading } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedView = searchParams.get('view');
   const scope: ArticleScope = requestedView === 'my' && isAuthenticated ? 'my'
@@ -43,18 +42,20 @@ export const CatalogPage: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 6;
 
-  const loadArticles = useCallback(async () => {
+  const loadArticles = useCallback(async (force = false) => {
     const currentRequest = ++requestId.current;
     if (authLoading) return;
-    if (!isAuthenticated && !isMockMode) {
-      setArticles([]);
-      setIsLoading(false);
-      return;
-    }
     setIsLoading(true);
     setError(null);
     try {
-      const data = await articlesApi.getAll(scope);
+      const data = await articlesApi.getAll(scope, undefined, {
+        force,
+        onUpdate: (fresh) => {
+          if (currentRequest === requestId.current) {
+            setArticles(fresh);
+          }
+        },
+      });
       if (currentRequest !== requestId.current) return;
       setArticles(data);
     } catch (err: any) {
@@ -63,7 +64,7 @@ export const CatalogPage: React.FC = () => {
     } finally {
       if (currentRequest === requestId.current) setIsLoading(false);
     }
-  }, [scope, isAuthenticated, isMockMode, authLoading]);
+  }, [scope, isAuthenticated, authLoading]);
 
   useEffect(() => {
     loadArticles();
@@ -81,10 +82,9 @@ export const CatalogPage: React.FC = () => {
   const authorSelectOptions: SelectOption[] = useMemo(() => {
     return [
       { value: 'all', label: 'Все авторы', icon: <Users className="w-3.5 h-3.5" /> },
-      ...authorOptions.map((id, index) => {
-        const tracked = profileStorage.getAuthorById(id);
+      ...authorOptions.map((id) => {
         const articleWithAuthor = articles.find((a) => a.authorAccountId === id);
-        const name = tracked?.name || articleWithAuthor?.authorDisplayName || `Автор ${index + 1}`;
+        const name = articleWithAuthor?.authorDisplayName || `Автор №${id}`;
         return {
           value: String(id),
           label: name,
@@ -116,8 +116,8 @@ export const CatalogPage: React.FC = () => {
         return matchesQuery && matchesAuthor;
       })
       .sort((a, b) => {
-        if (sortBy === 'newest') return b.id - a.id;
-        if (sortBy === 'oldest') return a.id - b.id;
+        if (sortBy === 'newest') return (articleTimestamp(b) ?? 0) - (articleTimestamp(a) ?? 0) || b.id - a.id;
+        if (sortBy === 'oldest') return (articleTimestamp(a) ?? 0) - (articleTimestamp(b) ?? 0) || a.id - b.id;
         if (sortBy === 'title') return a.title.localeCompare(b.title, 'ru');
         return 0;
       });
@@ -141,12 +141,12 @@ export const CatalogPage: React.FC = () => {
 
   return (
     <div className="space-y-8 animate-in fade-in duration-200">
-      {/* Top Banner / Hero */}
-      <div className="border-b border-outline-variant pb-8 pt-2">
+      {/* Publication masthead and filters */}
+      <div className="feed-heading">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
-            <h1 className="text-3xl sm:text-4xl font-bold text-on-surface tracking-tight">
-              Каталог публикаций
+            <h1 className="feed-heading__title">
+              {scope === 'published' ? 'Лента' : scope === 'my' ? 'Мои статьи' : 'На проверке'}
             </h1>
           </div>
 
@@ -161,23 +161,24 @@ export const CatalogPage: React.FC = () => {
         </div>
 
         {/* Scope View Buttons */}
-        <div className="mt-6 flex flex-wrap gap-2">
+        <div className="feed-tabs" role="navigation" aria-label="Разделы публикаций">
           {([
             ['published', 'Публикации', true],
             ['my', 'Мои статьи', isAuthenticated],
             ['review', 'На проверке', canModerate],
           ] as const).filter(([, , visible]) => visible).map(([view, label]) => (
-            <Button
+            <button
               key={view}
-              size="sm"
-              variant={scope === view ? 'primary' : 'outline'}
+              type="button"
+              aria-current={scope === view ? 'page' : undefined}
+              className={`feed-tabs__item${scope === view ? ' feed-tabs__item--active' : ''}`}
               onClick={() => {
                 setSearchParams(view === 'published' ? {} : { view });
                 setSelectedAuthor('all');
               }}
             >
               {label}
-            </Button>
+            </button>
           ))}
         </div>
 
@@ -190,8 +191,7 @@ export const CatalogPage: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              aria-label="Поиск статей"
-              placeholder="Поиск статей"
+              aria-label="Поиск статей" placeholder="Поиск статей"
               className="w-full pl-10 pr-9 py-2.5 text-sm rounded-xl border border-outline/70 bg-surface text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
             />
             {searchQuery && (
@@ -257,33 +257,14 @@ export const CatalogPage: React.FC = () => {
       </div>
 
       {/* Main Content Area */}
-      {!authLoading && !isAuthenticated && !isMockMode ? (
-        <div className="bg-surface border border-outline-variant rounded-xl p-8 text-center max-w-md mx-auto my-12 space-y-4">
-          <h2 className="text-xl font-bold text-on-surface">Войдите, чтобы читать статьи</h2>
-          <p className="text-sm text-secondary">Публикации Editorial доступны пользователям с аккаунтом.</p>
-          <Link to="/auth" className="inline-block"><Button size="sm">Войти в аккаунт</Button></Link>
-        </div>
-      ) : isLoading || authLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div
-              key={i}
-              className="bg-surface border border-outline-variant rounded-xl p-6 h-64 animate-pulse flex flex-col justify-between"
-            >
-              <div className="space-y-3">
-                <div className="h-4 bg-surface-container rounded w-1/3" />
-                <div className="h-6 bg-surface-container rounded w-3/4" />
-                <div className="h-4 bg-surface-container rounded w-full" />
-                <div className="h-4 bg-surface-container rounded w-2/3" />
-              </div>
-              <div className="h-4 bg-surface-container rounded w-1/4 pt-4 border-t border-outline-variant" />
-            </div>
-          ))}
+      {isLoading || authLoading ? (
+        <div aria-busy="true" aria-label="Загрузка публикаций" className="divide-y divide-outline-variant">
+          {[1, 2, 3].map(i => <div key={i} className="py-7 animate-pulse space-y-3"><div className="h-3 bg-surface-container w-32" /><div className="h-7 bg-surface-container w-3/4" /><div className="h-4 bg-surface-container w-1/2" /></div>)}
         </div>
       ) : error ? (
         <div className="bg-surface border border-error/30 rounded-xl p-8 text-center max-w-md mx-auto my-12">
           <p className="text-sm text-error font-medium mb-4">{error}</p>
-          <Button variant="outline" size="sm" onClick={loadArticles} className="gap-2">
+          <Button variant="outline" size="sm" onClick={() => void loadArticles(true)} className="gap-2">
             <RefreshCw className="w-4 h-4" />
             Повторить попытку
           </Button>
@@ -314,70 +295,25 @@ export const CatalogPage: React.FC = () => {
         </div>
       ) : (
         <>
-          {/* Active summary */}
-          <div className="flex items-center justify-between text-xs text-secondary font-medium">
-            <span>
-              Найдено статей: <strong className="text-on-surface">{filteredArticles.length}</strong>
-            </span>
-
+          <div className="feed-summary">
+            <span>{searchQuery || selectedAuthor !== 'all' ? 'Результаты поиска' : scope === 'published' ? 'Публикации' : 'Статьи'}</span>
+            <span>{filteredArticles.length}</span>
           </div>
-
-          {/* Cards Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {paginatedArticles.map((article) => (
-              <ArticleCard key={article.id} article={article} />
+          <div className="publication-feed" aria-label="Лента публикаций">
+            {paginatedArticles.map((article, index) => (
+              <ArticleCard
+                key={article.id}
+                article={article}
+                variant={scope === 'published' && currentPage === 1 && sortBy === 'newest' && !searchQuery.trim() && selectedAuthor === 'all' && index === 0 ? 'lead' : 'feed'}
+              />
             ))}
           </div>
 
-          {/* Pagination Controls */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between pt-6 border-t border-outline-variant">
-              <div className="text-xs text-secondary">
-                Страница <strong className="text-on-surface">{currentPage}</strong> из{' '}
-                <strong className="text-on-surface">{totalPages}</strong>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  disabled={currentPage === 1}
-                  className="gap-1 px-2.5"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                  <span className="hidden sm:inline">Назад</span>
-                </Button>
-
-                <div className="flex items-center gap-1">
-                  {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                    <button
-                      key={page}
-                      onClick={() => setCurrentPage(page)}
-                      className={`w-8 h-8 rounded-lg text-xs font-semibold transition-colors ${
-                        currentPage === page
-                          ? 'bg-primary text-on-primary'
-                          : 'text-secondary hover:bg-surface-container'
-                      }`}
-                    >
-                      {page}
-                    </button>
-                  ))}
-                </div>
-
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  disabled={currentPage === totalPages}
-                  className="gap-1 px-2.5"
-                >
-                  <span className="hidden sm:inline">Вперед</span>
-                  <ChevronRight className="w-4 h-4" />
-                </Button>
-              </div>
-            </div>
-          )}
+          <Pagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            onPageChange={setCurrentPage}
+          />
         </>
       )}
     </div>

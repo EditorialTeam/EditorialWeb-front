@@ -1,9 +1,30 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
-import { AccountRole, AuthUser, LoginRequest, RegisterAccountRequest } from '../api/types';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { AuthUser, LoginRequest, RegisterAccountRequest } from '../api/types';
 import { authApi } from '../api/authApi';
-import { refreshSession } from '../api/client';
+import { apiCache } from '../api/apiCache';
+import { userApi } from '../api/userApi';
+import {
+  markSessionVerified,
+  refreshSession,
+  resetSessionVerification,
+  verifySession,
+} from '../api/client';
 import { tokenStorage } from './tokenStorage';
 import { extractAuthUser, isTokenExpired } from '../utils/jwt';
+import {
+  AUTH_EXPIRED_EVENT,
+  AUTH_NOTICE_STORAGE_KEY,
+  AUTH_REFRESHED_EVENT,
+  AuthExpiredEventDetail,
+  AuthNotice,
+  hasAuthUserChanged,
+  mergeAuthUser,
+} from './sessionHelpers';
+
+interface SyncSessionOptions {
+  force?: boolean;
+  maxAgeMs?: number;
+}
 
 interface AuthContextType {
   user: AuthUser | null;
@@ -11,30 +32,127 @@ interface AuthContextType {
   isLoading: boolean;
   canWrite: boolean;
   canModerate: boolean;
-  isMockMode: boolean;
-  setMockMode: (enabled: boolean) => void;
-  setDevRole: (role: AccountRole) => void;
+  authNotice: AuthNotice;
+  clearAuthNotice: () => void;
   login: (data: LoginRequest) => Promise<void>;
   register: (data: RegisterAccountRequest) => Promise<void>;
   logout: () => Promise<void>;
+  syncSession: (options?: SyncSessionOptions) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+function readInitialAuthNotice(): AuthNotice {
+  try {
+    return sessionStorage.getItem(AUTH_NOTICE_STORAGE_KEY) === 'banned' ? 'banned' : null;
+  } catch {
+    return null;
+  }
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [isMockMode, setIsMockModeState] = useState<boolean>(tokenStorage.isMockMode());
+  const [authNotice, setAuthNotice] = useState<AuthNotice>(readInitialAuthNotice);
+  const userRef = useRef<AuthUser | null>(null);
+  const syncInFlightRef = useRef<Promise<void> | null>(null);
+  const hydratedAccountIdRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
+  const clearAuthNotice = useCallback(() => {
+    setAuthNotice(null);
+    try {
+      sessionStorage.removeItem(AUTH_NOTICE_STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const hydrateProfileUsername = useCallback(async (accountId: number) => {
+    if (!accountId || hydratedAccountIdRef.current === accountId) return;
+    hydratedAccountIdRef.current = accountId;
+    try {
+      const profile = await userApi.getMe();
+      const token = tokenStorage.getAccessToken();
+      if (!token) return;
+      const current = userRef.current ?? tokenStorage.getUser();
+      if (!current || current.accountId !== accountId) return;
+      const nextUser = mergeAuthUser(current, current, profile.username);
+      if (hasAuthUserChanged(current, nextUser)) {
+        tokenStorage.setUser(nextUser);
+        setUser(nextUser);
+      }
+    } catch {
+      if (hydratedAccountIdRef.current === accountId) {
+        hydratedAccountIdRef.current = null;
+      }
+    }
+  }, []);
+
+  const syncSession = useCallback(
+    async (options?: SyncSessionOptions) => {
+      const token = tokenStorage.getAccessToken();
+      if (!token && !tokenStorage.getRefreshToken()) return;
+      if (syncInFlightRef.current) {
+        return syncInFlightRef.current;
+      }
+
+      const maxAgeMs = options?.force ? 0 : (options?.maxAgeMs ?? 5_000);
+
+      const run = (async () => {
+        try {
+          const me = await verifySession({ maxAgeMs });
+          if (!me) return;
+
+          const current = userRef.current ?? tokenStorage.getUser();
+          const refreshedToken = tokenStorage.getAccessToken();
+          if (!refreshedToken) return;
+
+          const parsed = extractAuthUser(refreshedToken, current?.email);
+          const baseUser = parsed ? { ...parsed, role: me.role } : current ? { ...current, role: me.role } : null;
+          if (!baseUser) return;
+
+          if (current && current.role !== me.role) {
+            apiCache.clear();
+          }
+
+          const nextUser = mergeAuthUser(baseUser, current);
+          if (hasAuthUserChanged(current, nextUser)) {
+            tokenStorage.setUser(nextUser);
+            setUser(nextUser);
+          }
+
+          if (nextUser.accountId && hydratedAccountIdRef.current !== nextUser.accountId) {
+            void hydrateProfileUsername(nextUser.accountId);
+          }
+        } catch (error) {
+          if ((error as { code?: string }).code === 'BANNED_ACCOUNT') {
+            apiCache.clear();
+            hydratedAccountIdRef.current = null;
+            setAuthNotice('banned');
+            setUser(null);
+          }
+          // Ignore transient network or 5xx errors during background session sync.
+        } finally {
+          syncInFlightRef.current = null;
+        }
+      })();
+
+      syncInFlightRef.current = run;
+      return run;
+    },
+    [hydrateProfileUsername]
+  );
 
   useEffect(() => {
     let cancelled = false;
     const initialize = async () => {
+      tokenStorage.clearLegacyDemoSession();
       const storedUser = tokenStorage.getUser();
       try {
-        if (tokenStorage.isMockMode() && storedUser) {
-          if (!cancelled) setUser(storedUser);
-          return;
-        }
         let accessToken = tokenStorage.getAccessToken();
         if ((!accessToken || isTokenExpired(accessToken)) && tokenStorage.getRefreshToken()) {
           await refreshSession();
@@ -43,8 +161,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (accessToken && !isTokenExpired(accessToken)) {
           const parsedUser = extractAuthUser(accessToken, storedUser?.email);
           if (parsedUser && !cancelled) {
-            tokenStorage.setUser(parsedUser);
-            setUser(parsedUser);
+            const mergedUser = mergeAuthUser(parsedUser, storedUser);
+            tokenStorage.setUser(mergedUser);
+            setUser(mergedUser);
+            void syncSession({ force: true });
           }
         } else if (!tokenStorage.getRefreshToken()) {
           tokenStorage.clear();
@@ -56,51 +176,104 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     };
     initialize();
-    // Listen for global auth expiration events from API client
-    const handleAuthExpired = () => {
+
+    const handleAuthExpired = (event: Event) => {
+      const detail = (event as CustomEvent<AuthExpiredEventDetail>).detail;
+      let isBanned = detail?.reason === 'banned';
+      if (!isBanned) {
+        try {
+          isBanned = sessionStorage.getItem(AUTH_NOTICE_STORAGE_KEY) === 'banned';
+        } catch {
+          /* ignore */
+        }
+      }
+      apiCache.clear();
+      hydratedAccountIdRef.current = null;
+      if (isBanned) {
+        setAuthNotice('banned');
+      }
       setUser(null);
     };
+
     const handleAuthRefreshed = () => {
       const token = tokenStorage.getAccessToken();
-      const currentUser = token && extractAuthUser(token, tokenStorage.getUser()?.email);
+      const stored = tokenStorage.getUser();
+      const currentUser = token ? extractAuthUser(token, stored?.email) : null;
       if (currentUser) {
-        tokenStorage.setUser(currentUser);
-        setUser(currentUser);
+        const merged = mergeAuthUser(currentUser, stored);
+        tokenStorage.setUser(merged);
+        setUser(merged);
       }
     };
-    window.addEventListener('editorial_auth_expired', handleAuthExpired);
-    window.addEventListener('editorial_auth_refreshed', handleAuthRefreshed);
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== 'editorial_access_token' && event.key !== 'editorial_user') return;
+      const token = tokenStorage.getAccessToken();
+      const stored = tokenStorage.getUser();
+      if (!token) {
+        apiCache.clear();
+        resetSessionVerification();
+        hydratedAccountIdRef.current = null;
+        setUser(null);
+        return;
+      }
+      const parsed = extractAuthUser(token, stored?.email);
+      if (parsed) {
+        const merged = mergeAuthUser(parsed, stored);
+        if (userRef.current && userRef.current.role !== merged.role) {
+          apiCache.clear();
+        }
+        setUser(merged);
+      }
+    };
+
+    window.addEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+    window.addEventListener(AUTH_REFRESHED_EVENT, handleAuthRefreshed);
+    window.addEventListener('storage', handleStorage);
     return () => {
       cancelled = true;
-      window.removeEventListener('editorial_auth_expired', handleAuthExpired);
-      window.removeEventListener('editorial_auth_refreshed', handleAuthRefreshed);
+      window.removeEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+      window.removeEventListener(AUTH_REFRESHED_EVENT, handleAuthRefreshed);
+      window.removeEventListener('storage', handleStorage);
     };
-  }, []);
+  }, [syncSession]);
+
+  useEffect(() => {
+    if (!user) return;
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        resetSessionVerification();
+      } else if (document.visibilityState === 'visible') {
+        void syncSession({ maxAgeMs: 3_000 });
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [user?.accountId, syncSession]);
 
   const login = async (data: LoginRequest) => {
-    setIsLoading(true);
-    try {
-      const res = await authApi.login(data);
-      tokenStorage.setAccessToken(res.accessToken);
-      tokenStorage.setRefreshToken(res.refreshToken);
+    const res = await authApi.login(data);
+    tokenStorage.setAccessToken(res.accessToken);
+    tokenStorage.setRefreshToken(res.refreshToken);
 
-      const parsedUser = extractAuthUser(res.accessToken, data.email);
-      if (!parsedUser) throw new Error('Сервер вернул некорректный токен входа.');
+    const parsedUser = extractAuthUser(res.accessToken, data.email);
+    if (!parsedUser) throw new Error('Сервер вернул некорректный токен входа.');
 
-      tokenStorage.setUser(parsedUser);
-      setUser(parsedUser);
-    } finally {
-      setIsLoading(false);
+    clearAuthNotice();
+    tokenStorage.setUser(parsedUser);
+    apiCache.clear();
+    hydratedAccountIdRef.current = null;
+    markSessionVerified({ role: parsedUser.role, status: 'ACTIVE' });
+    setUser(parsedUser);
+    if (parsedUser.accountId) {
+      void hydrateProfileUsername(parsedUser.accountId);
     }
   };
 
   const register = async (data: RegisterAccountRequest) => {
-    setIsLoading(true);
-    try {
-      await authApi.register(data);
-    } finally {
-      setIsLoading(false);
-    }
+    await authApi.register(data);
   };
 
   const logout = async () => {
@@ -112,33 +285,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         console.warn('Logout request failed:', e);
       }
     }
+    clearAuthNotice();
+    resetSessionVerification();
+    hydratedAccountIdRef.current = null;
     tokenStorage.clear();
+    apiCache.clear();
     setUser(null);
-  };
-
-  const setMockMode = (enabled: boolean) => {
-    tokenStorage.clear();
-    setUser(null);
-    tokenStorage.setMockMode(enabled);
-    setIsMockModeState(enabled);
-  };
-
-  const setDevRole = (newRole: AccountRole) => {
-    if (!isMockMode) return;
-    if (!user) {
-      const dummyUser: AuthUser = {
-        accountId: 99,
-        username: 'dev_user',
-        email: 'dev@editorial.local',
-        role: newRole,
-      };
-      tokenStorage.setUser(dummyUser);
-      setUser(dummyUser);
-      return;
-    }
-    const updated = { ...user, role: newRole };
-    tokenStorage.setUser(updated);
-    setUser(updated);
   };
 
   const canWrite = Boolean(
@@ -156,12 +308,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isLoading,
         canWrite,
         canModerate,
-        isMockMode,
-        setMockMode,
-        setDevRole,
+        authNotice,
+        clearAuthNotice,
         login,
         register,
         logout,
+        syncSession,
       }}
     >
       {children}

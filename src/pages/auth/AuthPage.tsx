@@ -1,418 +1,266 @@
-import React, { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/core/auth/AuthContext';
+import { AUTH_NOTICE_STORAGE_KEY } from '@/core/auth/sessionHelpers';
 import { authApi } from '@/core/api/authApi';
-import { Eye, EyeOff, ArrowLeft, Loader2, CheckCircle2 } from 'lucide-react';
+import { Input } from '@/components/ui/Input';
+import { Button } from '@/components/ui/Button';
+import { EmailVerificationModal } from './EmailVerificationModal';
 
-export const AuthPage: React.FC = () => {
-  const [searchParams] = useSearchParams();
+export function AuthPage() {
+  const [params, setParams] = useSearchParams();
+  const register = params.get('tab') === 'register';
+  const { login, isAuthenticated, authNotice, clearAuthNotice } = useAuth();
   const navigate = useNavigate();
-  const { login, isAuthenticated, isMockMode } = useAuth();
 
-  const [isRegister, setIsRegister] = useState(searchParams.get('tab') === 'register');
   const [username, setUsername] = useState('');
+  const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [acceptTerms, setAcceptTerms] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
 
-  const [isLoading, setIsLoading] = useState(false);
-  const [isActivating, setIsActivating] = useState(false);
-  const [activationStatus, setActivationStatus] = useState<string>('');
-  const [isRegistrationCompleted, setIsRegistrationCompleted] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
+  const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
+  const [codeSentAt, setCodeSentAt] = useState<Record<string, number>>({});
 
-  useEffect(() => {
-    if (isAuthenticated && !isRegistrationCompleted && !isActivating) {
-      navigate('/');
-    }
-  }, [isAuthenticated, isRegistrationCompleted, isActivating, navigate]);
+  const handleCodeSent = (sentEmail: string) => {
+    setCodeSentAt((previous) => ({ ...previous, [sentEmail]: Date.now() }));
+  };
 
   useEffect(() => {
-    setIsRegister(searchParams.get('tab') === 'register');
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    setIsRegistrationCompleted(false);
-  }, [searchParams]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMessage(null);
-
-    // Client-side validation matching backend rules
-    if (!email.trim() || !password) {
-      setErrorMessage('Пожалуйста, заполните все обязательные поля');
-      return;
-    }
-
-    if (password.length < 6) {
-      setErrorMessage('Пароль должен содержать не менее 6 символов');
-      return;
-    }
-
-    if (isRegister) {
-      if (!username.trim()) {
-        setErrorMessage('Укажите имя или псевдоним');
-        return;
-      }
-      if (username.length > 100) {
-        setErrorMessage('Имя не должно превышать 100 символов');
-        return;
-      }
-      if (!acceptTerms) {
-        setErrorMessage('Необходимо принять условия использования');
-        return;
+    let isBanned = authNotice === 'banned';
+    if (!isBanned) {
+      try {
+        isBanned = sessionStorage.getItem(AUTH_NOTICE_STORAGE_KEY) === 'banned';
+      } catch {
+        /* ignore */
       }
     }
+    if (isBanned) {
+      clearAuthNotice();
+      setError('Ваш аккаунт заблокирован администратором. Вход невозможен.');
+    }
+  }, [authNotice, clearAuthNotice]);
 
-    setIsLoading(true);
+  useEffect(() => {
+    if (isAuthenticated) navigate('/', { replace: true });
+  }, [isAuthenticated, navigate]);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    setSuccess(null);
+    setPendingVerificationEmail(null);
+
+    const normalizedEmail = email.trim().toLowerCase();
+
     try {
-      if (isRegister) {
-        setIsActivating(true);
-        setActivationStatus('Создание учетной записи...');
+      if (register) {
+        const trimmedUsername = username.trim();
+        const trimmedDisplayName = displayName.trim();
+        if (!trimmedUsername) {
+          setError('Введите имя пользователя.');
+          return;
+        }
+        if (!trimmedDisplayName) {
+          setError('Введите отображаемое имя.');
+          return;
+        }
+
         await authApi.register({
-          username: username.trim(),
-          email: email.trim(),
+          username: trimmedUsername,
+          email: normalizedEmail,
           password,
+          displayName: trimmedDisplayName,
         });
-
-        // Polling loop checking account active status
-        setActivationStatus('Подготавливаем профиль...');
-        const maxAttempts = 20;
-        let isActivated = false;
-
-        for (let i = 1; i <= maxAttempts; i++) {
-          await new Promise((r) => setTimeout(r, 1500));
-          try {
-            setActivationStatus(`Проверка статуса активации профиля (${i}/${maxAttempts})...`);
-            await login({
-              email: email.trim(),
-              password,
-            });
-            isActivated = true;
-            break;
-          } catch (pollErr: any) {
-            if (pollErr.code === 'ACCOUNT_STILL_PENDING') {
-              continue;
-            }
-            throw pollErr;
-          }
-        }
-
-        setIsActivating(false);
-        if (isActivated) {
-          setIsRegistrationCompleted(true);
-          setSuccessMessage('Аккаунт успешно создан и активирован! Ваш профиль готов к работе.');
-          return;
-        } else {
-          setIsRegister(false);
-          setSuccessMessage('Аккаунт создан, но синхронизация профиля занимает чуть дольше обычного. Пожалуйста, подождите минуту и войдите.');
-          return;
-        }
+        setPassword('');
+        handleCodeSent(normalizedEmail);
+        setPendingVerificationEmail(normalizedEmail);
+        setVerificationEmail(normalizedEmail);
       } else {
-        await login({
-          email: email.trim(),
-          password,
-        });
-        navigate('/');
+        await login({ email: normalizedEmail, password });
       }
-    } catch (err: any) {
-      setIsActivating(false);
-      if (err.code === 'INVALID_CREDENTIALS') {
-        setErrorMessage('Неверный адрес электронной почты или пароль');
-      } else if (err.code === 'ACCOUNT_STILL_PENDING') {
-        setErrorMessage('Профиль ещё создаётся. Подождите несколько секунд и повторите вход.');
-      } else if (err.code === 'CONFLICT') {
-        setErrorMessage('Пользователь с таким email или именем уже существует');
+    } catch (err) {
+      const problem = err as Error & { code?: string; status?: number };
+      if (register && problem.code === 'CODE_NOT_SENT' && (problem.status ?? 0) >= 500) {
+        setPassword('');
+        setPendingVerificationEmail(normalizedEmail);
+        setError('Аккаунт создан, но письмо с кодом отправить не удалось. Откройте подтверждение почты и нажмите «Отправить код повторно».');
+      } else if (register && problem.code === 'TIMED_OUT') {
+        setPendingVerificationEmail(normalizedEmail);
+        setError(problem.message);
+      } else if (problem.code === 'ACCOUNT_STILL_PENDING') {
+        setPendingVerificationEmail(normalizedEmail || null);
+        setError(
+          'Аккаунт ещё не активирован: подтвердите почту кодом из письма или подождите несколько секунд, пока создаётся профиль.'
+        );
+      } else if (problem.code === 'BANNED_ACCOUNT') {
+        setError('Ваш аккаунт заблокирован администратором. Вход невозможен.');
+      } else if (!register && problem.status === 401 && !problem.code) {
+        setError('Неверный email или пароль.');
       } else {
-        setErrorMessage(err.message || 'Ошибка при выполнении запроса');
+        setError(problem.message || 'Не удалось выполнить запрос. Повторите попытку.');
       }
     } finally {
-      setIsLoading(false);
+      setBusy(false);
     }
   };
 
+  const handleEmailVerified = (verifiedEmail: string) => {
+    setVerificationEmail(null);
+    setPendingVerificationEmail(null);
+    setEmail(verifiedEmail);
+    setPassword('');
+    setError(null);
+    setParams({});
+    setSuccess(
+      'Почта подтверждена! Создание профиля может занять несколько секунд, после чего можно войти.'
+    );
+  };
+
   return (
-    <div className="min-h-screen bg-background flex flex-col justify-between p-4 sm:p-6 lg:p-8">
-      {/* Header / Minimal Logo */}
-      <header className="w-full max-w-5xl mx-auto flex items-center justify-between py-2">
-        <Link to="/" className="flex items-center gap-2 tracking-tight font-bold text-xl text-primary group">
-          <span className="w-7 h-7 rounded-lg bg-primary text-on-primary flex items-center justify-center text-sm font-black transition-transform group-hover:scale-105">
-            E
-          </span>
-          <span className="font-bold tracking-tight">Editorial</span>
-        </Link>
-        <Link
-          to="/"
-          className="text-xs text-on-surface-variant hover:text-primary transition-colors flex items-center gap-1 font-medium"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          На главную
+    <div className="min-h-screen bg-background flex flex-col px-4 py-8">
+      <header className="w-full max-w-5xl mx-auto">
+        <Link to="/" className="text-xl font-bold tracking-tight">
+          Editorial
         </Link>
       </header>
-
-      {/* Main Auth Container */}
-      <main className="w-full max-w-[440px] mx-auto my-auto bg-surface rounded-xl border border-outline/70 p-6 sm:p-8">
-        {isRegistrationCompleted ? (
-          <div className="text-center py-4 space-y-5 animate-in fade-in duration-300">
-            <div className="w-14 h-14 bg-emerald-50 rounded-full flex items-center justify-center mx-auto border border-emerald-100">
-              <CheckCircle2 className="w-8 h-8 text-emerald-600" />
-            </div>
-            <div>
-              <h2 className="text-xl font-bold text-on-surface">Регистрация завершена!</h2>
-              <p className="text-xs text-on-surface-variant mt-2 max-w-sm mx-auto leading-relaxed">
-                {successMessage}
-              </p>
-            </div>
-            <div className="pt-2 flex flex-col gap-2.5">
-              <button
-                type="button"
-                onClick={() => navigate('/')}
-                className="w-full py-2.5 px-4 rounded-xl bg-primary hover:bg-primary-hover text-on-primary text-sm font-semibold transition-colors"
-              >
-                Перейти в каталог статей
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/profile')}
-                className="w-full py-2.5 px-4 rounded-xl border border-outline/70 hover:bg-surface-container text-on-surface text-sm font-semibold transition-colors"
-              >
-                Перейти в профиль
-              </button>
-            </div>
-          </div>
-        ) : isActivating ? (
-          <div className="text-center py-6 space-y-5 animate-in fade-in duration-200">
-            <div className="w-14 h-14 bg-primary/5 rounded-full flex items-center justify-center mx-auto border border-primary/20">
-              <Loader2 className="w-7 h-7 text-primary animate-spin" />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold text-on-surface">Активация аккаунта</h2>
-              <p className="text-xs text-on-surface-variant mt-2 max-w-xs mx-auto leading-relaxed">
-                {activationStatus}
-              </p>
-            </div>
-            <div className="p-3 bg-surface-container rounded-xl border border-outline/70 text-[11px] text-secondary leading-relaxed">
-              Создаём профиль. Это может занять несколько секунд.
-            </div>
-          </div>
-        ) : (
-          <>
-            {/* Toggle Switcher */}
-            <div className="flex rounded-xl bg-surface-container p-1 mb-8">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsRegister(false);
-                  setErrorMessage(null);
-                }}
-                className={`w-1/2 py-2 text-xs font-semibold rounded-lg transition-colors ${
-                  !isRegister
-                    ? 'bg-surface text-on-surface'
-                    : 'text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                Вход
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsRegister(true);
-                  setErrorMessage(null);
-                }}
-                className={`w-1/2 py-2 text-xs font-semibold rounded-lg transition-colors ${
-                  isRegister
-                    ? 'bg-surface text-on-surface'
-                    : 'text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                Регистрация
-              </button>
-            </div>
-
-            {/* Title & Description */}
-            <div className="text-center mb-6">
-              <h1 className="text-2xl font-bold text-on-surface tracking-tight">
-                {isRegister ? 'Создать аккаунт' : 'Вход в аккаунт'}
-              </h1>
-              <p className="text-sm text-on-surface-variant mt-1.5 leading-relaxed">
-                {isRegister
-                  ? 'Сохраняйте статьи и следите за авторами.'
-                  : 'Введите почту и пароль.'}
-              </p>
-            </div>
-
-        {/* Quick OAuth Buttons */}
-        {isMockMode && <div className="grid grid-cols-2 gap-3 mb-6">
-          <button
-            type="button"
-            onClick={() => {
-              setEmail('alex@example.com');
-              setPassword('password123');
-              if (isRegister) setUsername('alex');
-            }}
-            title="Заполнить демо-данными"
-            className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-outline/70 hover:bg-surface-container/60 hover:border-outline text-on-surface text-sm font-medium transition-colors group"
-          >
-            <span className="text-xs">Демо: alex</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setEmail('elena@example.com');
-              setPassword('password123');
-              if (isRegister) setUsername('elena');
-            }}
-            title="Заполнить демо-данными"
-            className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-outline/70 hover:bg-surface-container/60 hover:border-outline text-on-surface text-sm font-medium transition-colors group"
-          >
-            <span className="text-xs">Демо: elena</span>
-          </button>
-        </div>}
-
-        {/* Divider */}
-        {isMockMode && <div className="relative flex items-center justify-center mb-6">
-          <div className="w-full border-t border-outline/70"></div>
-          <span className="absolute bg-surface px-3 text-xs text-on-surface-variant font-medium">
-            вход по почте
-          </span>
-        </div>}
-
-        {successMessage && <div role="status" className="mb-4 p-3 rounded-xl bg-surface-container border border-outline/70 text-secondary text-xs leading-relaxed">{successMessage}</div>}
-
-        {/* Error Alert */}
-        {errorMessage && (
-          <div className="mb-4 p-3 rounded-xl bg-error/10 border border-error/20 text-error text-xs leading-relaxed animate-in fade-in duration-150">
-            {errorMessage}
-          </div>
-        )}
-
-        {/* Auth Form */}
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Full Name (Registration only) */}
-          {isRegister && (
-            <div>
-              <label className="block text-xs font-semibold text-on-surface mb-1.5" htmlFor="user-name">
-                Имя или псевдоним
-              </label>
-              <input
-                id="user-name"
-                type="text"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="Марк Соловьев"
-                required
-                maxLength={100}
-                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-outline/70 bg-surface text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
-              />
-            </div>
-          )}
-
-          {/* Email Input */}
-          <div>
-            <label className="block text-xs font-semibold text-on-surface mb-1.5" htmlFor="auth-email">
-              Электронная почта
-            </label>
-            <input
-              id="auth-email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@example.com"
+      <main className="my-auto py-12 w-full max-w-md mx-auto">
+        <form
+          onSubmit={submit}
+          className="bg-surface rounded-xl border border-outline-variant p-6 sm:p-8 space-y-5"
+        >
+          <h1 className="text-2xl font-bold">
+            {register ? 'Создать аккаунт' : 'Войти в аккаунт'}
+          </h1>
+          {register && (
+            <Input
+              label="Имя пользователя"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
               required
-              maxLength={254}
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-outline/70 bg-surface text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
+              maxLength={20}
+              autoComplete="username"
+              disabled={busy}
+              helperText="До 20 символов"
             />
-          </div>
+          )}
+          {register && (
+            <Input
+              label="Отображаемое имя"
+              value={displayName}
+              onChange={(event) => setDisplayName(event.target.value)}
+              required
+              minLength={1}
+              maxLength={40}
+              autoComplete="nickname"
+              disabled={busy}
+              helperText="От 1 до 40 символов"
+            />
+          )}
+          <Input
+            label="Электронная почта"
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            required
+            maxLength={254}
+            autoComplete="email"
+            disabled={busy}
+          />
+          <Input
+            label="Пароль"
+            type={showPassword ? 'text' : 'password'}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            required
+            minLength={register ? 6 : undefined}
+            maxLength={register ? 100 : undefined}
+            autoComplete={register ? 'new-password' : 'current-password'}
+            disabled={busy}
+            helperText={register ? 'От 6 до 100 символов' : undefined}
+          />
+          <label className="flex items-center gap-2 text-sm text-secondary">
+            <input
+              type="checkbox"
+              checked={showPassword}
+              onChange={(event) => setShowPassword(event.target.checked)}
+            />
+            Показать пароль
+          </label>
 
-          {/* Password Input */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-semibold text-on-surface" htmlFor="auth-password">
-                Пароль
-              </label>
-              {isRegister && <span className="text-xs text-secondary">Не менее 6 символов</span>}
-            </div>
-            <div className="relative">
-              <input
-                id="auth-password"
-                type={showPassword ? 'text' : 'password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••••••"
-                required
-                minLength={6}
-                maxLength={100}
-                className="w-full px-3.5 py-2.5 pr-10 text-sm rounded-xl border border-outline/70 bg-surface text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                title={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant/70 hover:text-on-surface transition-colors flex items-center"
-              >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
-          </div>
-
-          {isRegister && (
-            <div className="flex items-start gap-2 pt-0.5">
-              <input
-                id="terms-checkbox"
-                type="checkbox"
-                checked={acceptTerms}
-                onChange={(e) => setAcceptTerms(e.target.checked)}
-                required
-                className="w-4 h-4 mt-0.5 rounded text-primary focus:ring-primary border-outline/70 text-black cursor-pointer accent-primary"
-              />
-              <label htmlFor="terms-checkbox" className="text-xs text-on-surface-variant leading-relaxed cursor-pointer select-none">
-                Я принимаю <span className="underline hover:text-on-surface">Условия использования</span> и{' '}
-                <span className="underline hover:text-on-surface">Политику конфиденциальности</span>
-              </label>
+          {error && (
+            <div
+              role="alert"
+              className="p-3 rounded-lg bg-error/10 border border-error/20 text-sm text-error space-y-2"
+            >
+              <p>{error}</p>
+              {pendingVerificationEmail && (
+                <button
+                  type="button"
+                  onClick={() => setVerificationEmail(pendingVerificationEmail)}
+                  className="font-medium underline underline-offset-2 hover:opacity-80"
+                >
+                  Ввести код подтверждения для {pendingVerificationEmail}
+                </button>
+              )}
             </div>
           )}
 
-          {/* Submit Button */}
+          {success && (
+            <p
+              role="status"
+              className="p-3 rounded-lg bg-surface-container border border-outline-variant text-sm text-on-surface"
+            >
+              {success}
+            </p>
+          )}
+
+          {!error && pendingVerificationEmail && (
+            <div className="p-3 rounded-lg bg-surface-container border border-outline-variant text-sm text-secondary flex flex-col gap-1.5">
+              <span>
+                Ожидается подтверждение почты{' '}
+                <strong className="text-on-surface">{pendingVerificationEmail}</strong>.
+              </span>
+              <button
+                type="button"
+                onClick={() => setVerificationEmail(pendingVerificationEmail)}
+                className="self-start font-medium text-on-surface underline underline-offset-2"
+              >
+                Открыть окно ввода кода
+              </button>
+            </div>
+          )}
+
+          <Button type="submit" isLoading={busy} className="w-full">
+            {register ? 'Зарегистрироваться' : 'Войти'}
+          </Button>
           <button
-            type="submit"
-            disabled={isLoading}
-            className="w-full py-2.5 px-4 mt-2 rounded-xl bg-primary hover:bg-primary-hover text-on-primary text-sm font-semibold transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+            type="button"
+            disabled={busy}
+            className="text-sm text-secondary hover:underline"
+            onClick={() => {
+              setParams(register ? {} : { tab: 'register' });
+              setError(null);
+              setSuccess(null);
+            }}
           >
-            {isLoading ? (
-              <span>Загрузка...</span>
-            ) : isRegister ? (
-              'Зарегистрироваться'
-            ) : (
-              'Войти'
-            )}
+            {register ? 'Уже есть аккаунт? Войти' : 'Создать аккаунт'}
           </button>
         </form>
-
-        {/* Bottom Switcher */}
-        <div className="mt-6 text-center text-xs text-on-surface-variant">
-          <span>{isRegister ? 'Уже есть аккаунт?' : 'Еще нет аккаунта?'}</span>
-          <button
-            type="button"
-            onClick={() => {
-              setIsRegister(!isRegister);
-              setErrorMessage(null);
-            }}
-            className="ml-1 font-semibold text-primary hover:underline cursor-pointer"
-          >
-            {isRegister ? 'Войти' : 'Зарегистрироваться'}
-          </button>
-        </div>
-          </>
-        )}
       </main>
 
-      {/* Clean minimal footer */}
-      <footer className="w-full max-w-5xl mx-auto py-4 text-center text-xs text-on-surface-variant/70">
-        © {new Date().getFullYear()} Editorial
-      </footer>
+      <EmailVerificationModal
+        email={verificationEmail}
+        lastSentAt={verificationEmail ? codeSentAt[verificationEmail] ?? 0 : 0}
+        onCodeSent={handleCodeSent}
+        onClose={() => setVerificationEmail(null)}
+        onVerified={handleEmailVerified}
+      />
     </div>
   );
-};
+}

@@ -1,23 +1,30 @@
+import { apiCache, CacheLoadOptions } from './apiCache';
 import { request } from './client';
 import { UserProfile, PatchProfileRequest, PatchProfileResponse } from './types';
 
 export const userApi = {
-  getMe(): Promise<UserProfile> {
-    return request<UserProfile>('/api/users/me', {
-      method: 'GET',
-    });
+  getById(accountId: number): Promise<UserProfile> {
+    return request<UserProfile>(`/api/users/${accountId}`, { method: 'GET' });
   },
 
-  updateMe(data: PatchProfileRequest): Promise<PatchProfileResponse> {
-    return request<PatchProfileResponse>('/api/users/me', {
+  getMe(options?: CacheLoadOptions<UserProfile>): Promise<UserProfile> {
+    return apiCache.load(
+      'user:me',
+      () =>
+        request<UserProfile>('/api/users/me', {
+          method: 'GET',
+        }),
+      { ttlMs: 60_000, staleWhileRevalidateMs: 180_000, ...options }
+    );
+  },
+
+  async updateMe(data: PatchProfileRequest): Promise<PatchProfileResponse> {
+    const result = await request<PatchProfileResponse>('/api/users/me', {
       method: 'PATCH',
       body: JSON.stringify(data),
     });
-  },
-
-  getUserProfile(accountId: number): Promise<UserProfile> {
-    return request<UserProfile>(`/api/users/${accountId}`, {
-      method: 'GET',
-    });
+    apiCache.invalidate('user:me');
+    apiCache.invalidate('articles:');
+    return result;
   },
 };

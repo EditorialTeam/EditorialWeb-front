@@ -1,3 +1,4 @@
+import { apiCache, CacheLoadOptions } from './apiCache';
 import { collectPages } from './pagination';
 import { request } from './client';
 import {
@@ -7,21 +8,31 @@ import {
   PatchCommentRequest,
 } from './types';
 
+function invalidateArticleComments(articleId: number): void {
+  apiCache.invalidate(`comments:roots:${articleId}:`);
+  apiCache.invalidate(`comments:replies:${articleId}:`);
+}
+
 export const commentsApi = {
-  getAllRoots(articleId: number): Promise<CommentResponse[]> {
-    return collectPages((page) => commentsApi.getRootComments(articleId, page, 100));
-  },
-  getAllReplies(articleId: number, parentId: number): Promise<CommentResponse[]> {
-    return collectPages((page) => commentsApi.getReplies(articleId, parentId, page, 100));
-  },
+  getAllRoots: (articleId: number): Promise<CommentResponse[]> =>
+    collectPages((page) => commentsApi.getRootComments(articleId, page, 100)),
+  getAllReplies: (articleId: number, parentId: number): Promise<CommentResponse[]> =>
+    collectPages((page) => commentsApi.getReplies(articleId, parentId, page, 100)),
+
   getRootComments(
     articleId: number,
     page = 0,
-    size = 20
+    size = 20,
+    options?: CacheLoadOptions<PageResponse<CommentResponse>>
   ): Promise<PageResponse<CommentResponse>> {
-    return request<PageResponse<CommentResponse>>(
-      `/api/articles/${articleId}/comments?page=${page}&size=${size}`,
-      { method: 'GET' }
+    return apiCache.load(
+      `comments:roots:${articleId}:${page}:${size}`,
+      () =>
+        request<PageResponse<CommentResponse>>(
+          `/api/articles/${articleId}/comments?page=${page}&size=${size}`,
+          { method: 'GET' }
+        ),
+      { ttlMs: 20_000, staleWhileRevalidateMs: 60_000, ...options }
     );
   },
 
@@ -29,41 +40,52 @@ export const commentsApi = {
     articleId: number,
     rootCommentId: number,
     page = 0,
-    size = 20
+    size = 20,
+    options?: CacheLoadOptions<PageResponse<CommentResponse>>
   ): Promise<PageResponse<CommentResponse>> {
-    return request<PageResponse<CommentResponse>>(
-      `/api/articles/${articleId}/comments/${rootCommentId}/replies?page=${page}&size=${size}`,
-      { method: 'GET' }
+    return apiCache.load(
+      `comments:replies:${articleId}:${rootCommentId}:${page}:${size}`,
+      () =>
+        request<PageResponse<CommentResponse>>(
+          `/api/articles/${articleId}/comments/${rootCommentId}/replies?page=${page}&size=${size}`,
+          { method: 'GET' }
+        ),
+      { ttlMs: 20_000, staleWhileRevalidateMs: 60_000, ...options }
     );
   },
 
-  create(
+  async create(
     articleId: number,
     data: CreateCommentRequest
   ): Promise<CommentResponse> {
-    return request<CommentResponse>(`/api/articles/${articleId}/comments`, {
+    const created = await request<CommentResponse>(`/api/articles/${articleId}/comments`, {
       method: 'POST',
       body: JSON.stringify(data),
     });
+    invalidateArticleComments(articleId);
+    return created;
   },
 
-  edit(
+  async edit(
     articleId: number,
     commentId: number,
     data: PatchCommentRequest
   ): Promise<PatchCommentRequest> {
-    return request<PatchCommentRequest>(
+    const updated = await request<PatchCommentRequest>(
       `/api/articles/${articleId}/comments/${commentId}`,
       {
         method: 'PATCH',
         body: JSON.stringify(data),
       }
     );
+    invalidateArticleComments(articleId);
+    return updated;
   },
 
-  delete(articleId: number, commentId: number): Promise<void> {
-    return request<void>(`/api/articles/${articleId}/comments/${commentId}`, {
+  async delete(articleId: number, commentId: number): Promise<void> {
+    await request<void>(`/api/articles/${articleId}/comments/${commentId}`, {
       method: 'DELETE',
     });
+    invalidateArticleComments(articleId);
   },
 };

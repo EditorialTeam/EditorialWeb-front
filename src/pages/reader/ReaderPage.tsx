@@ -1,4 +1,7 @@
-import { useArticleReaction } from '@/core/reactions/useArticleReaction';
+import { ArticleCover } from '@/components/media/ArticleCover';
+import { articleDateLabel, articleTimestamp } from '@/core/utils/articleDate';
+import { Avatar } from '@/components/media/Avatar';
+import { ArticleMedia } from '@/components/media/ArticleMedia';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
@@ -21,7 +24,6 @@ import {
   Share2,
   Check,
   Bookmark,
-  Heart,
 } from 'lucide-react';
 import { profileStorage } from '@/core/profile/profileStorage';
 import { ArticleReactions } from './components/ArticleReactions';
@@ -30,7 +32,7 @@ import { CommentsSection } from './components/CommentsSection';
 export const ReaderPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { user, isMockMode } = useAuth();
+  const { user } = useAuth();
 
   const [article, setArticle] = useState<ArticleResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -42,7 +44,6 @@ export const ReaderPage: React.FC = () => {
   // Bookmark & Like state
   const [isBookmarked, setIsBookmarked] = useState(false);
 
-
   // Reader tools
   const [fontSizeOffset, setFontSizeOffset] = useState<number>(0); // -2 to +4 px
   const [isCopied, setIsCopied] = useState(false);
@@ -52,8 +53,6 @@ export const ReaderPage: React.FC = () => {
   const [isDeleting, setIsDeleting] = useState(false);
 
   const articleId = id ? parseInt(id, 10) : NaN;
-  const { reaction, pending: reactionPending, error: reactionError, toggle, canReact } = useArticleReaction(articleId);
-  const isLiked = reaction === 'LIKE';
 
   useEffect(() => {
     let cancelled = false;
@@ -71,6 +70,7 @@ export const ReaderPage: React.FC = () => {
         if (!cancelled) {
           setArticle(data);
           setIsBookmarked(profileStorage.isBookmarked(articleId));
+
         }
       } catch (err: any) {
         console.error('Failed to load article:', err);
@@ -85,6 +85,7 @@ export const ReaderPage: React.FC = () => {
     const handleProfileSync = () => {
       if (!isNaN(articleId)) {
         setIsBookmarked(profileStorage.isBookmarked(articleId));
+
       }
     };
     window.addEventListener('editorial_profile_updated', handleProfileSync);
@@ -92,17 +93,12 @@ export const ReaderPage: React.FC = () => {
       cancelled = true;
       window.removeEventListener('editorial_profile_updated', handleProfileSync);
     };
-  }, [articleId, isMockMode, user?.accountId]);
+  }, [articleId, user?.accountId]);
 
   const handleToggleBookmark = () => {
     if (!article) return;
-    const next = profileStorage.toggleBookmark(article.id);
+    const next = profileStorage.toggleBookmark(article.id, article.title);
     setIsBookmarked(next);
-  };
-
-  const handleToggleLike = () => {
-    if (!article) return;
-    void toggle('LIKE');
   };
 
   const handleDelete = async () => {
@@ -113,7 +109,7 @@ export const ReaderPage: React.FC = () => {
       setIsDeleteOpen(false);
       navigate('/');
     } catch (err: any) {
-      alert(`Ошибка при удалении статьи: ${err.message || err}`);
+      setActionError(err.message || 'Не удалось удалить статью'); setIsDeleteOpen(false);
     } finally {
       setIsDeleting(false);
     }
@@ -209,19 +205,6 @@ export const ReaderPage: React.FC = () => {
             <span className="hidden sm:inline">{isBookmarked ? 'В закладках' : 'В закладки'}</span>
           </Button>
 
-          {/* Like Button */}
-          {canReact && <Button
-            variant="outline"
-            size="sm"
-            disabled={reactionPending}
-            onClick={handleToggleLike}
-            className={`text-xs gap-1.5 ${isLiked ? 'text-error border-error/50 bg-error/5' : ''}`}
-            title={isLiked ? 'Убрать отметку «Нравится»' : 'Поставить отметку «Нравится»'}
-          >
-            <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-current text-error' : ''}`} />
-            <span className="hidden sm:inline">{isLiked ? 'Нравится' : 'Лайк'}</span>
-          </Button>}
-
           {/* Font Resizer */}
           <div className="hidden sm:flex items-center gap-1 bg-surface border border-outline-variant rounded-xl p-1 text-xs text-secondary">
             <button
@@ -282,7 +265,6 @@ export const ReaderPage: React.FC = () => {
 
       {/* Reader Column: strictly 720px max width as requested by DESIGN.md */}
       <article className="max-w-[720px] mx-auto pb-24">
-        {reactionError && <p role="alert" className="mb-4 text-sm text-error">{reactionError}</p>}
         {actionError && <div role="alert" className="mb-6 p-4 rounded-xl bg-error/10 border border-error/20 text-error text-sm">{actionError}</div>}
         <div className="flex flex-wrap gap-2 mb-4">
           {permissions?.submit && <Button size="sm" disabled={isUpdating} onClick={() => handleAction('submit')}>Отправить на проверку</Button>}
@@ -299,7 +281,9 @@ export const ReaderPage: React.FC = () => {
         </div>}
         {/* Publication Meta Header */}
         <div className="pb-8 border-b border-outline-variant space-y-4">
-          {article.status && article.status !== 'PUBLISHED' && <Badge variant="outline">{articleStatusLabels[article.status]}</Badge>}
+          <div className="flex items-center gap-2">
+            {article.status && <Badge variant="outline">{articleStatusLabels[article.status]}</Badge>}
+          </div>
 
           <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-bold text-on-surface tracking-tight leading-[1.2]">
             {article.title}
@@ -312,9 +296,7 @@ export const ReaderPage: React.FC = () => {
               className="flex items-center gap-2 hover:text-primary group transition-colors"
               title="Перейти на страницу автора"
             >
-              <span className="w-7 h-7 rounded-full bg-surface-container flex items-center justify-center text-xs font-bold text-primary">
-                {(article.authorDisplayName || 'A').charAt(0).toUpperCase()}
-              </span>
+              <Avatar objectKey={article.authorAvatarObjectKey} name={article.authorDisplayName || 'Автор'} className="w-7 h-7" />
               <span className="font-medium text-on-surface group-hover:underline">
                 {article.authorDisplayName || `Автор #${article.authorAccountId || article.authorId || 1}`}
               </span>
@@ -324,13 +306,16 @@ export const ReaderPage: React.FC = () => {
               <Clock className="w-4 h-4" />
               <span>{readingStats.text}</span>
             </div>
-            <span>•</span>
-            <span className="font-mono text-xs text-secondary/70">
-              {readingStats.wordCount} слов
-            </span>
+            {articleTimestamp(article) !== null && <time dateTime={new Date(articleTimestamp(article)!).toISOString()} className="text-sm text-secondary">{articleDateLabel(article)}</time>}
           </div>
         </div>
 
+        <ArticleCover
+          objectKey={article.coverObjectKey}
+          alt={`Обложка статьи «${article.title}»`}
+          loading="eager"
+          className="reader-cover"
+        />
         {/* Article Body with Markdown Rendering */}
         <div
           className="markdown-body pt-8"
@@ -341,8 +326,9 @@ export const ReaderPage: React.FC = () => {
           </ReactMarkdown>
         </div>
 
+        {user && <ArticleMedia key={article.id} articleId={article.id} />}
         {/* Article Reactions */}
-        <ArticleReactions articleId={article.id} />
+        <ArticleReactions articleId={article.id} isPublished={article.status === 'PUBLISHED'} />
 
         {/* Comments Section */}
         <CommentsSection
@@ -355,7 +341,7 @@ export const ReaderPage: React.FC = () => {
         <div className="mt-16 pt-8 border-t border-outline-variant flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-secondary">
           <div className="flex items-center gap-2">
             <UserIcon className="w-4 h-4 text-secondary" />
-            <span>{article.status === 'PUBLISHED' ? 'Материал проверен редакцией Editorial' : 'Материал ещё не опубликован'}</span>
+            <span>{article.status === 'PUBLISHED' ? 'Опубликовано' : 'Материал ещё не опубликован'}</span>
           </div>
           <Link to="/" className="text-primary hover:underline font-semibold">
             ← Вернуться ко всем статьям

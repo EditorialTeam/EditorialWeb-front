@@ -1,22 +1,150 @@
+import {
+  AUTH_EXPIRED_EVENT,
+  AUTH_NOTICE_STORAGE_KEY,
+  AUTH_REFRESHED_EVENT,
+} from '../auth/sessionHelpers';
 import { tokenStorage } from '../auth/tokenStorage';
-import { mockApi } from '../mocks/mockApi';
-import { ApiError, RefreshResponse } from './types';
+import { parseJwtPayload } from '../utils/jwt';
+import { ApiError, AuthMeResponse, RefreshResponse } from './types';
 
 let refreshPromise: Promise<void> | null = null;
+let verifyPromise: Promise<AuthMeResponse | null> | null = null;
+let lastVerifiedAt = 0;
+let lastVerifiedMe: AuthMeResponse | null = null;
 
-async function responseError(response: Response): Promise<Error> {
-  let data: ApiError | undefined;
-  try { data = await response.json(); } catch { /* Security errors may have no JSON body. */ }
-  const messages: Record<number, string> = {
+const MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+const PUBLIC_AUTH_ENDPOINTS = new Set([
+  '/api/auth/login',
+  '/api/auth/register',
+  '/api/auth/verify',
+  '/api/auth/resend',
+  '/api/auth/refresh',
+  '/api/auth/logout',
+]);
+
+function isPublicAuthEndpoint(endpoint: string): boolean {
+  const path = endpoint.split('?')[0];
+  return PUBLIC_AUTH_ENDPOINTS.has(path);
+}
+
+function isAuthEndpoint(endpoint: string): boolean {
+  const path = endpoint.split('?')[0];
+  return path.startsWith('/api/auth/');
+}
+
+function isMutationMethod(method?: string): boolean {
+  return MUTATION_METHODS.has((method || 'GET').toUpperCase());
+}
+
+export function markSessionVerified(me?: AuthMeResponse): void {
+  lastVerifiedAt = Date.now();
+  if (me) {
+    lastVerifiedMe = me;
+  }
+}
+
+export function resetSessionVerification(): void {
+  lastVerifiedAt = 0;
+  lastVerifiedMe = null;
+}
+
+export function terminateBannedSession(): Error & { status: number; code: string } {
+  try {
+    sessionStorage.setItem(AUTH_NOTICE_STORAGE_KEY, 'banned');
+  } catch {
+    /* ignore */
+  }
+  tokenStorage.clear();
+  resetSessionVerification();
+  window.dispatchEvent(
+    new CustomEvent(AUTH_EXPIRED_EVENT, { detail: { reason: 'banned' } })
+  );
+  return Object.assign(
+    new Error('Ваш аккаунт заблокирован администратором. Вход невозможен.'),
+    { status: 403, code: 'BANNED_ACCOUNT' }
+  );
+}
+
+function formatErrorMessage(data: ApiError | undefined, status: number, endpoint: string): string {
+  const path = endpoint.split('?')[0];
+  if (path === '/api/auth/login' && (
+    data?.code === 'INVALID_CREDENTIALS' || data?.code === 'ACCOUNT_NOT_FOUND' ||
+    (status === 401 && !data?.code)
+  )) {
+    return 'Неверный email или пароль. Проверьте данные и попробуйте ещё раз.';
+  }
+  if (data?.code === 'TIMED_OUT') {
+    return path === '/api/auth/register'
+      ? 'Повторная регистрация доступна через 20 минут после последней отправки кода. Если вы уже регистрировались, войдите и откройте окно подтверждения почты.'
+      : path === '/api/auth/resend'
+        ? 'Пока нельзя отправить новый код. Между письмами должна пройти минута, а после исчерпания попыток — 10 минут. Попробуйте позже.'
+        : 'Подтверждение временно заблокировано. Подождите до 10 минут и попробуйте ещё раз.';
+  }
+  if (data?.code === 'CONFLICT' && (path === '/api/auth/verify' || path === '/api/auth/resend')) {
+    return 'Подтверждение почты для этого аккаунта уже завершено. Закройте окно и попробуйте войти. Создание профиля может занять несколько секунд.';
+  }
+  const codeMessages: Record<string, string> = {
+    BANNED_ACCOUNT: 'Ваш аккаунт заблокирован администратором. Вход невозможен.',
+    INVALID_CREDENTIALS: 'Неверный email или пароль.',
+    ACCOUNT_STILL_PENDING: 'Аккаунт ещё не активирован: подтвердите email по коду из письма или подождите несколько секунд, пока создаётся профиль.',
+    ACCOUNT_NOT_FOUND: 'Учётная запись не найдена.',
+    USER_NOT_FOUND: 'Профиль пользователя не найден.',
+    CONFLICT: 'Аккаунт с таким email или именем пользователя уже существует.',
+    INVALID_ACCOUNT_STATUS: 'Операция недоступна для текущего статуса аккаунта.',
+    INVALID_CODE: 'Неверный код подтверждения. Проверьте цифры и попробуйте ещё раз.',
+    CODE_EXPIRED: 'Срок действия кода истёк. Нажмите «Отправить код повторно» и введите новый код из письма.',
+    INVALID_REFRESH_TOKEN: 'Сессия истекла. Войдите в аккаунт снова.',
+    UPLOAD_ERROR: 'Не удалось загрузить файл на сервер. Повторите попытку позже.',
+    INCORRECT_ARTICLE_STATUS: 'Действие недоступно в текущем статусе статьи.',
+  };
+
+  if (data?.code === 'CODE_NOT_SENT') {
+    return status >= 500
+      ? 'Не удалось отправить письмо с кодом подтверждения. Попробуйте позже.'
+      : 'Превышено количество попыток ввода кода. Подтверждение и отправка писем заблокированы на 10 минут.';
+  }
+
+  if (data?.code === 'VALIDATION_ERROR') {
+    const fieldMessages = data.errors ? Object.values(data.errors).filter(Boolean) : [];
+    if (fieldMessages.length > 0) {
+      return `Проверьте корректность данных: ${fieldMessages.join('; ')}`;
+    }
+    return 'Проверьте корректность переданных параметров.';
+  }
+
+  if (data?.code && codeMessages[data.code]) {
+    return codeMessages[data.code];
+  }
+
+  const statusMessages: Record<number, string> = {
+    400: 'Проверьте введённые данные и попробуйте ещё раз.',
     401: 'Войдите в аккаунт, чтобы продолжить.',
     403: 'Недостаточно прав для этого действия.',
     404: 'Материал не найден.',
     409: 'Действие недоступно в текущем статусе статьи.',
+    429: 'Слишком много запросов. Подождите немного и попробуйте ещё раз.',
     500: 'Сервер временно недоступен. Повторите попытку позже.',
     502: 'Не удалось связаться с сервером. Проверьте, запущен ли EditorialWeb.',
     503: 'Сервис временно недоступен. Повторите попытку позже.',
   };
-  return Object.assign(new Error(data?.message || messages[response.status] || 'Ошибка запроса'), {
+
+  return statusMessages[status] || 'Не удалось выполнить запрос. Повторите попытку позже.';
+}
+
+async function isNonAuthSessionError(response: Response): Promise<boolean> {
+  try {
+    const data = (await response.clone().json()) as Partial<ApiError> | undefined;
+    return data?.code === 'ACCOUNT_STILL_PENDING';
+  } catch {
+    return false;
+  }
+}
+
+async function responseError(response: Response, endpoint: string): Promise<Error> {
+  let data: ApiError | undefined;
+  try { data = await response.json(); } catch { /* Security errors may have no JSON body. */ }
+  return Object.assign(new Error(formatErrorMessage(data, response.status, endpoint)), {
     status: response.status, code: data?.code, errors: data?.errors,
   });
 }
@@ -30,16 +158,29 @@ export async function refreshSession(): Promise<void> {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken }),
       });
-      if (!response.ok) throw await responseError(response);
+      if (!response.ok) throw await responseError(response, '/api/auth/refresh');
       const data: RefreshResponse = await response.json();
       tokenStorage.setAccessToken(data.accessToken);
       tokenStorage.setRefreshToken(data.refreshToken);
-      window.dispatchEvent(new CustomEvent('editorial_auth_refreshed'));
+      const payload = parseJwtPayload(data.accessToken);
+      markSessionVerified(
+        payload?.role ? { role: payload.role, status: 'ACTIVE' } : undefined
+      );
+      window.dispatchEvent(new CustomEvent(AUTH_REFRESHED_EVENT));
     })().catch((error) => {
+      const isBanned = (error as { code?: string }).code === 'BANNED_ACCOUNT';
+      if (isBanned) {
+        try { sessionStorage.setItem(AUTH_NOTICE_STORAGE_KEY, 'banned'); } catch { /* ignore */ }
+      }
       // A temporary server/network failure does not invalidate the refresh token.
       if (error.status === 401 || error.status === 403 || !tokenStorage.getRefreshToken()) {
         tokenStorage.clear();
-        window.dispatchEvent(new CustomEvent('editorial_auth_expired'));
+        resetSessionVerification();
+        window.dispatchEvent(
+          new CustomEvent(AUTH_EXPIRED_EVENT, {
+            detail: { reason: isBanned ? 'banned' : 'expired' },
+          })
+        );
       }
       throw error;
     }).finally(() => { refreshPromise = null; });
@@ -47,14 +188,59 @@ export async function refreshSession(): Promise<void> {
   return refreshPromise;
 }
 
+export async function verifySession(options?: { maxAgeMs?: number }): Promise<AuthMeResponse | null> {
+  const accessToken = tokenStorage.getAccessToken();
+  const refreshToken = tokenStorage.getRefreshToken();
+  if (!accessToken && !refreshToken) return null;
+
+  const maxAgeMs = options?.maxAgeMs ?? 0;
+  if (
+    maxAgeMs > 0 &&
+    lastVerifiedMe &&
+    lastVerifiedAt > 0 &&
+    Date.now() - lastVerifiedAt < maxAgeMs
+  ) {
+    return lastVerifiedMe;
+  }
+
+  if (!verifyPromise) {
+    verifyPromise = (async () => {
+      const me = await request<AuthMeResponse>('/api/auth/me', { method: 'GET' });
+      if (me.status === 'BANNED') {
+        throw terminateBannedSession();
+      }
+
+      const currentToken = tokenStorage.getAccessToken();
+      const payload = currentToken ? parseJwtPayload(currentToken) : null;
+      if (payload?.role && payload.role !== me.role && tokenStorage.getRefreshToken()) {
+        await refreshSession();
+      }
+
+      markSessionVerified(me);
+      return me;
+    })().finally(() => {
+      verifyPromise = null;
+    });
+  }
+
+  return verifyPromise;
+}
+
 export async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  if (tokenStorage.isMockMode()) return handleMockRequest<T>(endpoint, options);
+  const isPublicAuth = isPublicAuthEndpoint(endpoint);
+  if (
+    !isAuthEndpoint(endpoint) &&
+    isMutationMethod(options.method) &&
+    tokenStorage.getAccessToken()
+  ) {
+    await verifySession({ maxAgeMs: 0 });
+  }
 
   const send = () => {
     const headers = new Headers(options.headers);
-    if (options.body) headers.set('Content-Type', 'application/json');
+    if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
     const accessToken = tokenStorage.getAccessToken();
-    if (accessToken && !endpoint.startsWith('/api/auth/')) {
+    if (accessToken && !isPublicAuth) {
       headers.set('Authorization', `Bearer ${accessToken}`);
     }
     return fetch(endpoint, { ...options, headers });
@@ -64,12 +250,13 @@ export async function request<T>(endpoint: string, options: RequestInit = {}): P
   try {
     const originalToken = tokenStorage.getAccessToken();
     response = await send();
-    if (response.status === 401 && !endpoint.startsWith('/api/auth/')) {
+    if (response.status === 401 && !isPublicAuth && !(await isNonAuthSessionError(response))) {
       if (tokenStorage.getAccessToken() === originalToken) await refreshSession();
       response = await send();
-      if (response.status === 401) {
+      if (response.status === 401 && !(await isNonAuthSessionError(response))) {
         tokenStorage.clear();
-        window.dispatchEvent(new CustomEvent('editorial_auth_expired'));
+        resetSessionVerification();
+        window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT, { detail: { reason: 'expired' } }));
       }
     }
   } catch (error) {
@@ -78,168 +265,14 @@ export async function request<T>(endpoint: string, options: RequestInit = {}): P
     }
     throw error;
   }
-  if (!response.ok) throw await responseError(response);
+  if (!response.ok) {
+    const err = await responseError(response, endpoint);
+    if (!isPublicAuth && (err as { code?: string }).code === 'BANNED_ACCOUNT') {
+      throw terminateBannedSession();
+    }
+    throw err;
+  }
   if (response.status === 204) return undefined as T;
-  return response.json() as Promise<T>;
-}
-async function handleMockRequest<T>(endpoint: string, options: RequestInit): Promise<T> {
-  const url = new URL(endpoint, 'http://localhost');
-  endpoint = url.pathname;
-  const method = (options.method || 'GET').toUpperCase();
-  const body = options.body ? JSON.parse(options.body as string) : undefined;
-  const currentUser = tokenStorage.getUser();
-  const userId = currentUser ? currentUser.accountId : 1;
-
-  if (endpoint === '/api/auth/register' && method === 'POST') {
-    return (await mockApi.register(body)) as unknown as T;
-  }
-  if (endpoint === '/api/auth/login' && method === 'POST') {
-    return (await mockApi.login(body)) as unknown as T;
-  }
-  if (endpoint === '/api/auth/refresh' && method === 'POST') {
-    return (await mockApi.refresh(body)) as unknown as T;
-  }
-  if (endpoint === '/api/auth/logout' && method === 'POST') {
-    return (await mockApi.logout()) as unknown as T;
-  }
-  if (['/api/articles', '/api/articles/my', '/api/editor/articles'].includes(endpoint) && method === 'GET') {
-    let articles = await mockApi.getArticles();
-    if (endpoint === '/api/articles/my') articles = articles.filter((article) => article.authorAccountId === userId);
-    if (endpoint === '/api/editor/articles') articles = articles.filter((article) => article.status === 'PENDING_REVIEW');
-    const status = url.searchParams.get('status');
-    if (status) articles = articles.filter((article) => article.status === status);
-    const page = Number(url.searchParams.get('page') || 0);
-    const size = Number(url.searchParams.get('size') || 20);
-    return { content: articles.slice(page * size, (page + 1) * size), totalPages: Math.ceil(articles.length / size) } as T;
-  }
-  const actionMatch = endpoint.match(/^\/api\/(?:editor\/)?articles\/(\d+)\/(submit|archive|withdraw-from-review|moderate)$/);
-  if (actionMatch && method === 'POST') {
-    return await mockApi.changeStatus(Number(actionMatch[1]), actionMatch[2], currentUser, url.searchParams.get('decision')) as T;
-  }
-  if (endpoint === '/api/users/me' && method === 'GET') {
-    return (await mockApi.getMe(userId)) as unknown as T;
-  }
-  if (endpoint === '/api/users/me' && method === 'PATCH') {
-    return (await mockApi.updateMe(userId, body)) as unknown as T;
-  }
-  if (endpoint.startsWith('/api/users/') && method === 'GET') {
-    const id = parseInt(endpoint.replace('/api/users/', ''), 10);
-    return (await mockApi.getUserProfile(id)) as unknown as T;
-  }
-  // Mock comments
-  if (endpoint.includes('/comments') && endpoint.includes('/replies') && method === 'GET') {
-    const match = endpoint.match(/\/api\/articles\/(\d+)\/comments\/(\d+)\/replies/);
-    if (match) {
-      const articleId = parseInt(match[1], 10);
-      const rootCommentId = parseInt(match[2], 10);
-      return (await mockApi.getReplies(articleId, rootCommentId, Number(url.searchParams.get('page') || 0), Number(url.searchParams.get('size') || 20))) as unknown as T;
-    }
-  }
-
-  if (endpoint.includes('/comments') && method === 'GET') {
-    const match = endpoint.match(/\/api\/articles\/(\d+)\/comments/);
-    if (match) {
-      const articleId = parseInt(match[1], 10);
-      return (await mockApi.getRootComments(articleId, Number(url.searchParams.get('page') || 0), Number(url.searchParams.get('size') || 20))) as unknown as T;
-    }
-  }
-
-  if (endpoint.includes('/comments') && method === 'POST') {
-    const match = endpoint.match(/\/api\/articles\/(\d+)\/comments/);
-    if (match) {
-      const articleId = parseInt(match[1], 10);
-      return (await mockApi.createComment(articleId, body, userId)) as unknown as T;
-    }
-  }
-
-  if (endpoint.includes('/comments/') && method === 'PATCH') {
-    const match = endpoint.match(/\/api\/articles\/(\d+)\/comments\/(\d+)/);
-    if (match) {
-      const articleId = parseInt(match[1], 10);
-      const commentId = parseInt(match[2], 10);
-      return (await mockApi.editComment(articleId, commentId, body, userId)) as unknown as T;
-    }
-  }
-
-  if (endpoint.includes('/comments/') && method === 'DELETE') {
-    const match = endpoint.match(/\/api\/articles\/(\d+)\/comments\/(\d+)/);
-    if (match) {
-      const articleId = parseInt(match[1], 10);
-      const commentId = parseInt(match[2], 10);
-      return (await mockApi.deleteComment(articleId, commentId, userId)) as unknown as T;
-    }
-  }
-
-  // Mock reactions
-  if (endpoint.includes('/reactions') && method === 'GET') {
-    const match = endpoint.match(/\/api\/articles\/(\d+)\/reactions/);
-    if (match) {
-      const articleId = parseInt(match[1], 10);
-      return (await mockApi.getReactions(articleId)) as unknown as T;
-    }
-  }
-
-  if (endpoint.includes('/reactions') && method === 'PUT') {
-    const match = endpoint.match(/\/api\/articles\/(\d+)\/reactions/);
-    if (match) {
-      const articleId = parseInt(match[1], 10);
-      return (await mockApi.putReaction(articleId, body.reactionType, userId)) as unknown as T;
-    }
-  }
-
-  if (endpoint.includes('/reactions') && method === 'DELETE') {
-    const match = endpoint.match(/\/api\/articles\/(\d+)\/reactions/);
-    if (match) {
-      const articleId = parseInt(match[1], 10);
-      return (await mockApi.deleteReaction(articleId, userId)) as unknown as T;
-    }
-  }
-
-  if (endpoint.startsWith('/api/articles/') && method === 'GET') {
-    const id = parseInt(endpoint.replace('/api/articles/', ''), 10);
-    return (await mockApi.getArticleById(id)) as unknown as T;
-  }
-  if (endpoint === '/api/articles' && method === 'POST') {
-    return (await mockApi.createArticle(body, userId)) as unknown as T;
-  }
-  if (endpoint.startsWith('/api/articles/') && method === 'PUT') {
-    const id = parseInt(endpoint.replace('/api/articles/', ''), 10);
-    return (await mockApi.updateArticle(id, body)) as unknown as T;
-  }
-  if (endpoint.startsWith('/api/articles/') && method === 'PATCH') {
-    const id = parseInt(endpoint.replace('/api/articles/', ''), 10);
-    return (await mockApi.patchArticle(id, body)) as unknown as T;
-  }
-  if (endpoint.startsWith('/api/articles/') && method === 'DELETE') {
-    const id = parseInt(endpoint.replace('/api/articles/', ''), 10);
-    return (await mockApi.deleteArticle(id)) as unknown as T;
-  }
-
-  // Mock admin
-  if (endpoint.startsWith('/api/admin/accounts/') && method === 'GET') {
-    const id = Number(endpoint.split('/').pop());
-    const result = await mockApi.getAccounts(0, Number.MAX_SAFE_INTEGER);
-    const account = result.content.find((item) => item.accountId === id);
-    if (!account) throw Object.assign(new Error('Аккаунт не найден'), { status: 404 });
-    return account as T;
-  }
-  if (endpoint === '/api/admin/accounts' && method === 'GET') {
-    return (await mockApi.getAccounts(Number(url.searchParams.get('page') || 0), Number(url.searchParams.get('size') || 50))) as unknown as T;
-  }
-
-  if (endpoint.startsWith('/api/admin/accounts/') && method === 'PATCH') {
-    const accountId = parseInt(endpoint.replace('/api/admin/accounts/', ''), 10);
-    return (await mockApi.patchAccount(accountId, body)) as unknown as T;
-  }
-
-  if (endpoint.startsWith('/api/admin/users') && method === 'GET') {
-    return (await mockApi.getProfiles(Number(url.searchParams.get('page') || 0), Number(url.searchParams.get('size') || 50))) as unknown as T;
-  }
-
-  if (endpoint.startsWith('/api/admin/users/') && method === 'PATCH') {
-    const accountId = parseInt(endpoint.replace('/api/admin/users/', ''), 10);
-    return (await mockApi.patchProfile(accountId, body)) as unknown as T;
-  }
-
-  throw new Error(`Mock endpoint not supported: ${method} ${endpoint}`);
+  const text = await response.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }

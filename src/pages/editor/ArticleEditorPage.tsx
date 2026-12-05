@@ -1,3 +1,4 @@
+import { ArticleMedia } from '@/components/media/ArticleMedia';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
@@ -24,7 +25,7 @@ import {
 export const ArticleEditorPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { user, canWrite, setDevRole, isMockMode } = useAuth();
+  const { user, canWrite } = useAuth();
   const [article, setArticle] = useState<ArticleResponse | null>(null);
 
   const isEditMode = Boolean(id);
@@ -74,7 +75,7 @@ export const ArticleEditorPage: React.FC = () => {
 
     loadArticle();
     return () => { cancelled = true; };
-  }, [articleId, isEditMode, isMockMode, user?.accountId]);
+  }, [articleId, isEditMode, user?.accountId]);
 
   const insertMarkdown = (prefix: string, suffix: string = '') => {
     const textarea = document.getElementById('article-content-textarea') as HTMLTextAreaElement;
@@ -129,7 +130,7 @@ export const ArticleEditorPage: React.FC = () => {
           title: trimmedTitle,
           content: trimmedContent,
         });
-        navigate(`/article/${created.id}`);
+        navigate(`/editor/${created.id}`, { replace: true });
       }
     } catch (err: any) {
       console.error('Failed to save article:', err);
@@ -161,13 +162,7 @@ export const ArticleEditorPage: React.FC = () => {
           Текущая роль вашего аккаунта: <strong>{user?.role || 'Гость'}</strong>.
         </p>
         <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
-          {isMockMode && <Button
-            size="sm"
-            onClick={() => setDevRole('AUTHOR')}
-            className="w-full sm:w-auto"
-          >
-            Переключить роль на AUTHOR
-          </Button>}
+
           <Link to="/" className="w-full sm:w-auto">
             <Button variant="outline" size="sm" className="w-full">
               Вернуться в каталог
@@ -356,7 +351,7 @@ export const ArticleEditorPage: React.FC = () => {
         ) : (
           /* Live Markdown Preview */
           <div className="bg-surface border border-outline/70 rounded-xl p-6 sm:p-8 min-h-[400px]">
-            <h2 className="text-2xl sm:text-2xl sm:text-3xl font-bold text-on-surface tracking-tight pb-4 border-b border-outline-variant mb-6">
+            <h2 className="text-2xl sm:text-3xl font-bold text-on-surface tracking-tight pb-4 border-b border-outline-variant mb-6">
               {title || 'Заголовок публикации (предпросмотр)'}
             </h2>
             {content.trim() ? (
@@ -369,6 +364,10 @@ export const ArticleEditorPage: React.FC = () => {
           </div>
         )}
 
+        {article ? <ArticleMedia key={article.id} articleId={article.id} editable coverObjectKey={article.coverObjectKey}
+          onInsert={url => setContent(current => `${current}\n\n![Описание изображения](${url})\n`)}
+          onReplace={(previous, next) => setContent(current => next ? current.split(previous).join(next) : current.replace(/!\[[^\]]*\]\(([^)]+)\)/g, (match, url: string) => url === previous ? '' : match))} />
+          : <p className="text-sm text-secondary">Создайте черновик, чтобы загрузить обложку и изображения.</p>}
         {/* Bottom Actions */}
         <div className="flex items-center justify-between pt-4 border-t border-outline-variant">
           <Button
@@ -382,7 +381,7 @@ export const ArticleEditorPage: React.FC = () => {
 
           <Button type="submit" size="md" isLoading={isSaving} className="gap-2">
             <Save className="w-4 h-4" />
-            {isEditMode ? 'Сохранить изменения' : 'Опубликовать статью'}
+            {isEditMode ? 'Сохранить изменения' : 'Создать черновик'}
           </Button>
         </div>
       </form>

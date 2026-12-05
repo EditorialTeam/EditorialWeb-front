@@ -1,53 +1,82 @@
-import React, { useState } from 'react';
-import { NavLink, Link, useNavigate } from 'react-router-dom';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/core/auth/AuthContext';
-import { Button } from '../ui/Button';
-import { AccountRole } from '@/core/api/types';
-import { Menu, X, LogOut, Settings2 } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { ChevronDown, LogOut, Menu, PenLine, UserRound, X } from 'lucide-react';
 
-export const Header: React.FC = () => {
-  const { user, isAuthenticated, canWrite, canModerate, logout, isMockMode, setMockMode, setDevRole } = useAuth();
+export function Header() {
+  const { user, isAuthenticated, canWrite, canModerate, logout } = useAuth();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const account = useRef<HTMLDivElement>(null);
+  const accountButton = useRef<HTMLButtonElement>(null);
+  const mobileButton = useRef<HTMLButtonElement>(null);
+  const accountId = useId();
+  const mobileId = useId();
+  const location = useLocation();
   const navigate = useNavigate();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [devOpen, setDevOpen] = useState(false);
+
+  useEffect(() => { setMobileOpen(false); setAccountOpen(false); setError(null); }, [location.pathname, location.search]);
+  useEffect(() => {
+    if (!accountOpen && !mobileOpen) return;
+    const outside = (event: PointerEvent) => {
+      if (account.current && !account.current.contains(event.target as Node)) setAccountOpen(false);
+    };
+    const keyboard = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (accountOpen) { setAccountOpen(false); accountButton.current?.focus(); }
+      else { setMobileOpen(false); mobileButton.current?.focus(); }
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', keyboard);
+    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', keyboard); };
+  }, [accountOpen, mobileOpen]);
+
   const links = [
-    { to: '/', label: 'Каталог' },
+    { to: '/', label: 'Лента' },
     ...(canWrite ? [{ to: '/author', label: 'Мои статьи' }] : []),
     ...(canModerate ? [{ to: '/editor/moderation', label: 'Модерация' }] : []),
     ...(user?.role === 'ADMIN' ? [{ to: '/admin', label: 'Управление' }] : []),
   ];
-  const navigation = links.map(({ to, label }) => (
-    <NavLink key={to} to={to} end onClick={() => setMenuOpen(false)}
-      className={({ isActive }) => `rounded-lg px-3 py-2 text-sm transition-colors ${isActive ? 'bg-surface-container text-on-surface font-semibold' : 'text-secondary hover:text-on-surface hover:bg-surface-container-low'}`}>
-      {label}
+  const navigation = links.map(item => (
+    <NavLink key={item.to} to={item.to} end className={({ isActive }) => `appbar__link${isActive ? ' appbar__link--active' : ''}`}>
+      {item.label}
     </NavLink>
   ));
+  const signOut = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true); setError(null);
+    try { await logout(); setAccountOpen(false); setMobileOpen(false); navigate('/'); }
+    catch (err) { setError((err as Error).message); }
+    finally { setLoggingOut(false); }
+  };
+
+  const displayUsername = user?.username || user?.email || 'Аккаунт';
 
   return (
-    <header className="sticky top-0 z-40 border-b border-outline-variant bg-surface">
-      <div className="relative max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-8 min-w-0">
-          <Link to="/" className="text-xl font-bold tracking-tight text-primary">Editorial<span className="text-secondary">.</span></Link>
-          <nav aria-label="Основная навигация" className="hidden lg:flex items-center gap-1">{navigation}</nav>
+    <header className="appbar">
+      <div className="appbar__inner">
+        <Link to="/" className="appbar__brand" aria-label="Editorial — лента">Editorial<span aria-hidden="true">.</span></Link>
+        <nav aria-label="Основная навигация" className="appbar__navigation">{navigation}</nav>
+        <div className="appbar__actions">
+          {canWrite && <Link to="/editor" className={`appbar__write${location.pathname === '/editor' ? ' appbar__write--active' : ''}`}><PenLine className="w-4 h-4" /><span>Написать</span></Link>}
+          {isAuthenticated && user ? (
+            <div ref={account} className="appbar__account" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setAccountOpen(false); }}>
+              <button ref={accountButton} type="button" className={`appbar__account-button${accountOpen ? ' appbar__account-button--open' : ''}`} aria-expanded={accountOpen} aria-controls={accountId} aria-label="Меню аккаунта" onClick={() => { setAccountOpen(value => !value); setMobileOpen(false); }}>
+                <span className="appbar__initial" aria-hidden="true">{displayUsername !== 'Аккаунт' ? displayUsername.slice(0, 1).toUpperCase() : <UserRound className="w-4 h-4" />}</span>
+                <span className="appbar__username">{displayUsername}</span>
+                <ChevronDown className={`w-3.5 h-3.5 text-secondary transition-transform ${accountOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {accountOpen && <div id={accountId} className="appbar__dropdown"><p className="appbar__account-name">{user.username || user.email}</p><Link to="/profile" className="appbar__dropdown-item"><UserRound className="w-4 h-4" />Мой профиль</Link><div className="appbar__dropdown-divider" /><button type="button" className="appbar__dropdown-item" disabled={loggingOut} onClick={() => void signOut()}><LogOut className="w-4 h-4" />{loggingOut ? 'Выход…' : 'Выйти'}</button></div>}
+            </div>
+          ) : <Link to="/auth"><Button size="sm" variant="outline">Войти</Button></Link>}
+          <button ref={mobileButton} type="button" className="appbar__mobile-toggle" aria-label={mobileOpen ? 'Закрыть навигацию' : 'Открыть навигацию'} aria-expanded={mobileOpen} aria-controls={mobileId} onClick={() => { setMobileOpen(value => !value); setAccountOpen(false); }}>{mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}</button>
         </div>
-        <div className="flex items-center gap-2">
-          {isAuthenticated && user ? <>
-            <Link to="/profile" className="rounded-lg px-2 py-2 text-sm font-medium text-secondary hover:text-primary max-w-32 truncate" title="Мой профиль">{user.username}</Link>
-            <Button variant="ghost" size="sm" aria-label="Выйти из аккаунта" title="Выйти" onClick={async () => { await logout(); setMenuOpen(false); navigate('/'); }}><LogOut className="w-4 h-4" /></Button>
-          </> : <>
-            <Link to="/auth"><Button variant="ghost" size="sm">Войти</Button></Link>
-            <Link to="/auth?tab=register" className="hidden sm:block"><Button size="sm">Регистрация</Button></Link>
-          </>}
-          {import.meta.env.DEV && <Button size="sm" variant="ghost" aria-label="Инструменты разработки" aria-expanded={devOpen} onClick={() => setDevOpen(!devOpen)}><Settings2 className="w-4 h-4" /></Button>}
-          <Button size="sm" variant="ghost" className="lg:hidden" aria-label={menuOpen ? 'Закрыть меню' : 'Открыть меню'} aria-expanded={menuOpen} aria-controls="mobile-navigation" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}</Button>
-        </div>
-        {import.meta.env.DEV && devOpen && <div className="absolute top-full right-4 mt-2 w-64 rounded-xl border border-outline-variant bg-surface p-4 shadow-lg space-y-3">
-          <p className="text-xs font-semibold text-secondary">Инструменты разработки</p>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isMockMode} onChange={(event) => setMockMode(event.target.checked)} />Демо-данные</label>
-          {isMockMode && user && <label className="block text-sm">Тестовая роль<select className="mt-2 w-full rounded-lg border border-outline p-2 bg-surface" value={user.role} onChange={(event) => setDevRole(event.target.value as AccountRole)}>{(['USER', 'AUTHOR', 'EDITOR', 'ADMIN'] as AccountRole[]).map((role) => <option key={role}>{role}</option>)}</select></label>}
-        </div>}
       </div>
-      {menuOpen && <nav id="mobile-navigation" aria-label="Мобильная навигация" className="lg:hidden border-t border-outline-variant px-4 py-3 flex flex-col gap-1">{navigation}{!isAuthenticated && <Link to="/auth?tab=register" onClick={() => setMenuOpen(false)} className="px-3 py-2 text-sm text-secondary">Регистрация</Link>}</nav>}
+      {mobileOpen && <nav id={mobileId} aria-label="Мобильная навигация" className="appbar__mobile-navigation">{navigation}</nav>}
+      {error && <p role="alert" className="max-w-6xl mx-auto px-4 pb-3 text-sm text-error">{error}</p>}
     </header>
   );
-};
+}

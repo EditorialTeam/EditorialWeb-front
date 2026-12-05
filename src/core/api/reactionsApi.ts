@@ -1,3 +1,4 @@
+import { apiCache, CacheLoadOptions } from './apiCache';
 import { request } from './client';
 import {
   CreateReactionRequest,
@@ -7,30 +8,40 @@ import {
 } from './types';
 
 export const reactionsApi = {
-  getReactions(articleId: number): Promise<GetReactionsResponse> {
-    return request<GetReactionsResponse>(
-      `/api/articles/${articleId}/reactions`,
-      { method: 'GET' }
+  getReactions(
+    articleId: number,
+    options?: CacheLoadOptions<GetReactionsResponse>
+  ): Promise<GetReactionsResponse> {
+    return apiCache.load(
+      `reactions:${articleId}`,
+      () =>
+        request<GetReactionsResponse>(`/api/articles/${articleId}/reactions`, {
+          method: 'GET',
+        }),
+      { ttlMs: 30_000, staleWhileRevalidateMs: 90_000, ...options }
     );
   },
 
-  putReaction(
+  async putReaction(
     articleId: number,
     reactionType: ReactionType
   ): Promise<CreateReactionResponse> {
     const data: CreateReactionRequest = { reactionType };
-    return request<CreateReactionResponse>(
+    const result = await request<CreateReactionResponse>(
       `/api/articles/${articleId}/reactions`,
       {
         method: 'PUT',
         body: JSON.stringify(data),
       }
     );
+    apiCache.invalidate(`reactions:${articleId}`);
+    return result;
   },
 
-  deleteReaction(articleId: number): Promise<void> {
-    return request<void>(`/api/articles/${articleId}/reactions`, {
+  async deleteReaction(articleId: number): Promise<void> {
+    await request<void>(`/api/articles/${articleId}/reactions`, {
       method: 'DELETE',
     });
+    apiCache.invalidate(`reactions:${articleId}`);
   },
 };

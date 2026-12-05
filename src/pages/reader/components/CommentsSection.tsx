@@ -1,212 +1,121 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { CommentResponse } from '@/core/api/types';
 import { commentsApi } from '@/core/api/commentsApi';
 import { useAuth } from '@/core/auth/AuthContext';
-import { CommentItem } from './CommentItem';
 import { Button } from '@/components/ui/Button';
-import { MessageSquare, Send, X, Lock, RefreshCw } from 'lucide-react';
+import { CommentItem } from './CommentItem';
+import { CommentComposer } from './CommentComposer';
+import { RefreshCw } from 'lucide-react';
 
-interface CommentsSectionProps {
-  articleId: number;
-  articleAuthorId: number;
-  isPublished: boolean;
+interface CommentsSectionProps { articleId: number; articleAuthorId: number; isPublished: boolean }
+
+const ROOT_PAGE_SIZE = 20;
+
+function mergeUniqueComments(existing: CommentResponse[], incoming: CommentResponse[]): CommentResponse[] {
+  const seen = new Set(existing.map((c) => c.id));
+  return [...existing, ...incoming.filter((c) => !seen.has(c.id))];
 }
 
-export const CommentsSection: React.FC<CommentsSectionProps> = ({
-  articleId,
-  articleAuthorId,
-  isPublished,
-}) => {
-  const { isAuthenticated } = useAuth();
-
+export function CommentsSection({ articleId, articleAuthorId, isPublished }: CommentsSectionProps) {
+  const { isAuthenticated, user } = useAuth();
   const [comments, setComments] = useState<CommentResponse[]>([]);
+  const [page, setPage] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestId = useRef(0);
 
-  // New comment input state
-  const [newContent, setNewContent] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [replyTarget, setReplyTarget] = useState<{ parentId: number; authorName: string } | null>(
-    null
-  );
-  const [formError, setFormError] = useState<string | null>(null);
-
-  const loadRootComments = useCallback(async () => {
-    setIsLoading(true);
+  const loadComments = useCallback(async (force = false) => {
+    const current = ++requestId.current;
+    setRefreshing(true);
     setError(null);
     try {
-      const items = await commentsApi.getAllRoots(articleId);
-      setComments(items);
-      setTotalElements(items.length);
-    } catch (err: any) {
-      console.warn('Failed to load comments:', err);
-      setError(err.message || 'Не удалось загрузить комментарии');
-      setComments([]);
+      const data = await commentsApi.getRootComments(articleId, 0, ROOT_PAGE_SIZE, { force });
+      if (current !== requestId.current) return;
+      setComments(data.content);
+      setPage(data.number);
+      setTotalPages(data.totalPages);
+      setTotalElements(data.totalElements);
+    } catch (err) {
+      if (current === requestId.current) setError((err as Error).message);
     } finally {
-      setIsLoading(false);
+      if (current === requestId.current) { setLoading(false); setRefreshing(false); }
     }
   }, [articleId]);
 
-  useEffect(() => {
-    if (isAuthenticated) {
-      loadRootComments();
-    } else {
-      setIsLoading(false);
-    }
-  }, [loadRootComments, isAuthenticated]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isAuthenticated || !isPublished || !newContent.trim() || isSubmitting) return;
-
-    if (newContent.length > 5000) {
-      setFormError('Комментарий не должен превышать 5000 символов');
-      return;
-    }
-
-    setIsSubmitting(true);
-    setFormError(null);
+  const loadMore = async () => {
+    if (loadingMore || page + 1 >= totalPages) return;
+    const current = requestId.current;
+    setLoadingMore(true);
+    setError(null);
     try {
-      await commentsApi.create(articleId, {
-        content: newContent.trim(),
-        parentId: replyTarget ? replyTarget.parentId : null,
-      });
-
-      setNewContent('');
-      setReplyTarget(null);
-      await loadRootComments();
-    } catch (err: any) {
-      if (err.code === 'INCORRECT_ARTICLE_STATUS') {
-        setFormError('Комментарии можно оставлять только к опубликованным статьям.');
-      } else if (err.code === 'NOT_ENOUGH_RIGHTS') {
-        setFormError('У вас недостаточно прав для публикации комментариев.');
-      } else {
-        setFormError(err.message || 'Ошибка отправки комментария');
-      }
+      const next = await commentsApi.getRootComments(articleId, page + 1, ROOT_PAGE_SIZE);
+      if (current !== requestId.current) return;
+      setComments((prev) => mergeUniqueComments(prev, next.content));
+      setPage(next.number);
+      setTotalPages(next.totalPages);
+      setTotalElements(next.totalElements);
+    } catch (err) {
+      if (current === requestId.current) setError((err as Error).message);
     } finally {
-      setIsSubmitting(false);
+      if (current === requestId.current) setLoadingMore(false);
     }
   };
 
-  const handleReply = (parentId: number, authorName: string) => {
-    setReplyTarget({ parentId, authorName });
-    // Scroll to form smoothly
-    const formEl = document.getElementById('comment-form');
-    if (formEl) formEl.scrollIntoView({ behavior: 'smooth' });
+  useEffect(() => {
+    setComments([]);
+    setPage(0);
+    setTotalPages(0);
+    setTotalElements(0);
+    setLoading(true);
+    void loadComments();
+    return () => { requestId.current++; };
+  }, [loadComments, isAuthenticated, user?.accountId]);
+
+  const create = async (content: string) => {
+    if (!isAuthenticated || !isPublished) throw new Error('Комментирование сейчас недоступно.');
+    const created = await commentsApi.create(articleId, { content, parentId: null });
+    requestId.current++;
+    setLoading(false); setRefreshing(false);
+    setComments(current => [created, ...current.filter(comment => comment.id !== created.id)]);
+    setTotalElements(count => count + 1);
+    void loadComments(true);
   };
+
+  const hasMore = page + 1 < totalPages;
 
   return (
-    <section className="mt-12 pt-8 border-t border-outline-variant space-y-6">
-      {/* Section Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <MessageSquare className="w-5 h-5 text-primary" />
-          <h3 className="text-xl font-bold text-on-surface tracking-tight">Комментарии</h3>
-          <span className="ml-1 text-xs px-2 py-0.5 rounded-full bg-surface-container font-mono font-bold text-secondary">
-            {totalElements}
-          </span>
-        </div>
-
-        <button
-          type="button"
-          onClick={loadRootComments}
-          className="text-xs text-secondary hover:text-primary transition-colors flex items-center gap-1"
-          title="Обновить комментарии"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Обновить</span>
-        </button>
+    <section className="mt-12 pt-8 border-t border-outline-variant space-y-6" aria-label="Комментарии">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-xl font-semibold">
+          Комментарии{totalElements > 0 ? ` (${totalElements})` : ''}
+        </h2>
+        <button type="button" onClick={() => void loadComments(true)} disabled={refreshing} aria-label="Обновить комментарии" className="flex items-center gap-2 text-sm text-secondary hover:text-primary disabled:opacity-50"><RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} /><span className="hidden sm:inline">Обновить</span></button>
       </div>
-
-      {/* Comment Form or Permission Banner */}
-      {!isAuthenticated ? (
-        <div className="p-4 rounded-xl bg-surface-container border border-outline-variant text-center text-xs text-secondary">
-          Пожалуйста, войдите в систему, чтобы просматривать и оставлять комментарии.
-        </div>
-      ) : !isPublished ? (
-        <div className="p-4 rounded-xl bg-surface-container border border-outline-variant text-xs text-secondary flex items-center gap-2">
-          <Lock className="w-4 h-4 text-secondary shrink-0" />
-          <span>
-            Обсуждение откроется после того, как редакция проверит и опубликует эту статью.
-          </span>
-        </div>
-      ) : (
-        <form id="comment-form" onSubmit={handleSubmit} className="space-y-3">
-          {/* Reply indicator banner */}
-          {replyTarget && (
-            <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-primary/10 border border-primary/20 text-xs text-primary">
-              <span>Ответ пользователю: <strong>{replyTarget.authorName}</strong></span>
-              <button
-                type="button"
-                onClick={() => setReplyTarget(null)}
-                className="hover:text-primary-hover p-0.5"
-                title="Отменить ответ"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-
-          <div className="relative">
-            <textarea aria-label="Текст комментария"
-              value={newContent}
-              onChange={(e) => setNewContent(e.target.value)}
-              placeholder={
-                replyTarget
-                  ? `Ваш ответ для ${replyTarget.authorName}...`
-                  : 'Поделитесь своими мыслями или задайте вопрос автору...'
-              }
-              rows={3}
-              maxLength={5000}
-              required
-              className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-outline/70 bg-surface text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors leading-relaxed"
-            />
-            <div className="text-[10px] text-secondary font-mono text-right pr-1">
-              {newContent.length} / 5000
-            </div>
-          </div>
-
-          {formError && <div className="text-xs text-error">{formError}</div>}
-
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] text-secondary">
-              До 5000 символов
-            </span>
-            <Button type="submit" size="sm" disabled={isSubmitting || !newContent.trim()}>
-              <Send className="w-3.5 h-3.5 mr-1.5" />
-              {isSubmitting ? 'Отправка...' : replyTarget ? 'Ответить' : 'Опубликовать'}
-            </Button>
-          </div>
-        </form>
-      )}
-
-      {/* Comments List */}
-      <div className="pt-4 space-y-1">
-        {isLoading ? (
-          <div className="py-8 text-center text-xs text-secondary animate-pulse">
-            Загрузка комментариев...
-          </div>
-        ) : error ? (
-          <div className="py-6 text-center text-xs text-error">{error}</div>
-        ) : !Array.isArray(comments) || comments.length === 0 ? (
-          <div className="py-10 text-center text-xs text-secondary">
-            Комментариев пока нет. Будьте первым, кто выскажет своё мнение!
-          </div>
-        ) : (
-          comments.map((comment) => (
-            <CommentItem
-              key={comment.id}
-              comment={comment}
-              articleId={articleId}
-              articleAuthorId={articleAuthorId}
-              isPublished={isPublished}
-              onReply={handleReply}
-              onRefresh={loadRootComments}
-            />
-          ))
-        )}
+      {!isAuthenticated ? <p className="text-sm text-secondary"><Link to="/auth" className="text-primary hover:underline">Войдите</Link>, чтобы оставлять комментарии.</p>
+        : !isPublished ? <p className="text-sm text-secondary">Комментирование доступно после публикации статьи.</p>
+          : <CommentComposer key={`${articleId}-${user?.accountId}`} label="Ваш комментарий" submitLabel="Опубликовать" onSubmit={create} />}
+      {error && <p role="alert" className="text-sm text-error">{error}</p>}
+      <div aria-busy={refreshing || loadingMore}>
+        {loading ? <p className="py-6 text-sm text-secondary">Загрузка комментариев…</p>
+          : !comments.length && !error ? <p className="py-6 text-sm text-secondary">Комментариев пока нет.</p>
+            : (
+              <>
+                {comments.map(comment => <CommentItem key={comment.id} comment={comment} articleId={articleId} articleAuthorId={articleAuthorId} isPublished={isPublished} onRefresh={() => void loadComments(true)} />)}
+                {hasMore && (
+                  <div className="pt-4">
+                    <Button variant="outline" size="sm" isLoading={loadingMore} onClick={() => void loadMore()}>
+                      Показать ещё комментарии
+                    </Button>
+                  </div>
+                )}
+              </>
+            )}
       </div>
     </section>
   );
-};
+}

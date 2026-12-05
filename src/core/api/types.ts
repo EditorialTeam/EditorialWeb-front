@@ -1,12 +1,23 @@
 export type AccountRole = 'ADMIN' | 'EDITOR' | 'AUTHOR' | 'USER';
+export type AccountStatus = 'PENDING' | 'ACTIVE' | 'BANNED' | 'AWAIT_VERIFICATION';
 
 export type ArticleStatus = 'DRAFT' | 'PENDING_REVIEW' | 'PUBLISHED' | 'REJECTED' | 'ARCHIVED';
 export type ArticleScope = 'published' | 'my' | 'review';
 
 export interface RegisterAccountRequest {
+  displayName: string;
   username: string;
   email: string;
   password: string;
+}
+
+export interface VerifyEmailRequest {
+  email: string;
+  emailCode: string;
+}
+
+export interface ResendEmailRequest {
+  email: string;
 }
 
 export interface AccountRegisterResponse {
@@ -36,6 +47,11 @@ export interface RefreshResponse {
   refreshToken: string;
 }
 
+export interface AuthMeResponse {
+  role: AccountRole;
+  status: AccountStatus;
+}
+
 export interface LogoutRequest {
   refreshToken: string;
 }
@@ -48,6 +64,9 @@ export interface ArticleResponse {
   authorAccountId: number;
   authorId?: number; // Backend GetArticlesResponse uses authorId
   authorDisplayName?: string | null;
+  authorAvatarObjectKey?: string | null;
+  coverObjectKey?: string | null;
+  authorInfo?: Record<string, { displayName: string | null; avatarObjectKey: string | null } | null>;
   status?: ArticleStatus;
   createdAt?: string;
   publishedAt?: string | null;
@@ -89,6 +108,7 @@ export interface UserProfile {
   displayName: string | null;
   createdAt: string;
   profileDescription: string | null;
+  avatarObjectKey?: string | null;
 }
 
 export interface PatchProfileRequest {
@@ -99,6 +119,7 @@ export interface PatchProfileRequest {
 export interface PatchProfileResponse {
   displayName: string | null;
   profileDescription: string | null;
+  avatarObjectKey?: string | null;
 }
 
 export interface PageResponse<T> {
@@ -165,6 +186,7 @@ export interface AdminAccountResponse {
   username: string;
   createdAt: string;
   role: AccountRole;
+  status?: AccountStatus;
 }
 
 export interface PatchAccountRequest {
@@ -179,6 +201,7 @@ export interface AdminUserProfileResponse {
   displayName: string | null;
   createdAt: string;
   profileDescription: string | null;
+  avatarObjectKey?: string | null;
 }
 
 export interface PatchAdminUserRequest {

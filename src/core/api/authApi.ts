@@ -1,23 +1,48 @@
 import { request } from './client';
 import {
-  AccountRegisterResponse,
+  AuthMeResponse,
   LoginRequest,
   LoginResponse,
   LogoutRequest,
   RefreshRequest,
   RefreshResponse,
   RegisterAccountRequest,
+  ResendEmailRequest,
+  VerifyEmailRequest,
 } from './types';
 
 export const authApi = {
-  register(data: RegisterAccountRequest): Promise<AccountRegisterResponse> {
-    return request<AccountRegisterResponse>('/api/auth/register', {
+  me(): Promise<AuthMeResponse> {
+    return request<AuthMeResponse>('/api/auth/me', {
+      method: 'GET',
+    });
+  },
+  register(data: RegisterAccountRequest): Promise<void> {
+    return request<void>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify({
         username: data.username.trim(),
+        displayName: data.displayName.trim(),
         email: data.email.toLowerCase().trim(),
         password: data.password,
       }),
+    });
+  },
+
+  verifyEmail(data: VerifyEmailRequest): Promise<void> {
+    return request<void>('/api/auth/verify', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: data.email.toLowerCase().trim(),
+        emailCode: data.emailCode.trim(),
+      }),
+    });
+  },
+
+  resendEmail(data: ResendEmailRequest): Promise<void> {
+    return request<void>('/api/auth/resend', {
+      method: 'POST',
+      body: JSON.stringify({ email: data.email.toLowerCase().trim() }),
     });
   },
 

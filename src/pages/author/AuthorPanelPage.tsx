@@ -71,7 +71,7 @@ export const AuthorPanelPage: React.FC = () => {
       await articlesApi.transition(articleId, action);
       await loadMyArticles();
     } catch (err: any) {
-      alert(`Ошибка: ${err.message || err}`);
+      setError(err.message || 'Не удалось выполнить действие');
     } finally {
       setActionInProgressId(null);
     }
@@ -85,7 +85,7 @@ export const AuthorPanelPage: React.FC = () => {
       setDeleteTarget(null);
       await loadMyArticles();
     } catch (err: any) {
-      alert(`Ошибка при удалении: ${err.message || err}`);
+      setError(err.message || 'Не удалось удалить статью'); setDeleteTarget(null);
     } finally {
       setIsDeleting(false);
     }
@@ -119,7 +119,7 @@ export const AuthorPanelPage: React.FC = () => {
             </span>
             <Badge variant="role">{user?.role}</Badge>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-on-surface tracking-tight">
+          <h1 className="text-3xl font-bold text-on-surface tracking-tight">
             Авторская панель
           </h1>
           <p className="text-sm text-secondary mt-1">
@@ -218,7 +218,7 @@ export const AuthorPanelPage: React.FC = () => {
                   <div className="space-y-2 flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-mono text-secondary">#{article.id}</span>
-                      <Badge variant="outline">{articleStatusLabels[status] || status}</Badge>
+                      <Badge variant="outline" className={`article-status article-status--${status}`}>{articleStatusLabels[status] || status}</Badge>
                       <span className="text-secondary text-xs">•</span>
                       <span className="text-xs text-secondary flex items-center gap-1">
                         <Clock className="w-3.5 h-3.5" />

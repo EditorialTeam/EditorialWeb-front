@@ -1,87 +1,173 @@
+import { apiCache, CacheLoadOptions } from './apiCache';
 import { request } from './client';
+import { tokenStorage } from '../auth/tokenStorage';
 import { parseArticle, parseArticlePage } from './articleList';
 import {
   ArticleResponse,
   ArticleScope,
   CreateArticleRequest,
+  PageResponse,
   PatchArticleRequest,
   UpdateArticleRequest,
 } from './types';
 
+function scopeEndpoint(scope: ArticleScope): string {
+  return scope === 'my'
+    ? '/api/articles/my'
+    : scope === 'review'
+      ? '/api/editor/articles'
+      : '/api/articles';
+}
+
+function buildArticlesQuery(
+  scope: ArticleScope,
+  page: number,
+  size: number,
+  authorAccountId?: number
+): string {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  if (scope === 'published') params.set('status', 'PUBLISHED');
+  if (scope === 'published' && authorAccountId !== undefined) {
+    params.set('authorAccountId', String(authorAccountId));
+  }
+  return `${scopeEndpoint(scope)}?${params}`;
+}
+
+function invalidateArticleCaches(id?: number): void {
+  apiCache.invalidate('articles:list:');
+  apiCache.invalidate('articles:page:');
+  if (id !== undefined) {
+    apiCache.invalidate(`articles:item:${id}`);
+  }
+}
+
 export const articlesApi = {
-  async getAll(scope: ArticleScope = 'published'): Promise<ArticleResponse[]> {
-    const endpoint = scope === 'my' ? '/api/articles/my'
-      : scope === 'review' ? '/api/editor/articles' : '/api/articles';
-    const articles: ArticleResponse[] = [];
-    let page = 0;
-    let totalPages = 1;
-    // Load every server page so existing search, author filters and sorting
-    // continue to work across the full catalog rather than its first 20 items.
-    do {
-      const params = new URLSearchParams({ page: String(page), size: '100' });
-      if (scope === 'published') params.set('status', 'PUBLISHED');
-      const result = parseArticlePage(await request<unknown>(`${endpoint}?${params}`));
-      articles.push(...result.content);
-      totalPages = result.totalPages;
-      page += 1;
-    } while (page < totalPages);
-    return articles;
+  getPage(
+    scope: ArticleScope = 'published',
+    page = 0,
+    size = 20,
+    authorAccountId?: number,
+    options?: CacheLoadOptions<PageResponse<ArticleResponse>>
+  ): Promise<PageResponse<ArticleResponse>> {
+    const key = `articles:page:${scope}:${authorAccountId ?? 'all'}:${page}:${size}`;
+    return apiCache.load(
+      key,
+      async () => parseArticlePage(await request<unknown>(buildArticlesQuery(scope, page, size, authorAccountId))),
+      { ttlMs: 30_000, staleWhileRevalidateMs: 120_000, ...options }
+    );
   },
 
-  async getMy(): Promise<ArticleResponse[]> {
-    return this.getAll('my');
+  getAll(
+    scope: ArticleScope = 'published',
+    authorAccountId?: number,
+    options?: CacheLoadOptions<ArticleResponse[]>
+  ): Promise<ArticleResponse[]> {
+    const key = `articles:list:${scope}:${authorAccountId ?? 'all'}`;
+    return apiCache.load(
+      key,
+      async () => {
+        const firstPage = parseArticlePage(
+          await request<unknown>(buildArticlesQuery(scope, 0, 100, authorAccountId))
+        );
+        if (firstPage.totalPages <= 1) {
+          return firstPage.content;
+        }
+        const remainingPages = await Promise.all(
+          Array.from({ length: firstPage.totalPages - 1 }, (_, index) =>
+            request<unknown>(buildArticlesQuery(scope, index + 1, 100, authorAccountId)).then(
+              parseArticlePage
+            )
+          )
+        );
+        return [firstPage.content, ...remainingPages.map((p) => p.content)].flat();
+      },
+      { ttlMs: 30_000, staleWhileRevalidateMs: 120_000, ...options }
+    );
   },
 
-  async getById(id: number): Promise<ArticleResponse> {
-    try {
-      return parseArticle(await request<unknown>(`/api/articles/${id}`));
-    } catch (error) {
-      // The backend allows /my to return an editor's own draft even when
-      // the separate GET-by-ID visibility rule denies it.
-      if ((error as { status?: number }).status === 403) {
-        const ownArticle = (await articlesApi.getAll('my')).find((article) => article.id === id);
-        if (ownArticle) return ownArticle;
-      }
-      throw error;
-    }
+  getMy(options?: CacheLoadOptions<ArticleResponse[]>): Promise<ArticleResponse[]> {
+    return this.getAll('my', undefined, options);
+  },
+
+  getById(id: number, options?: CacheLoadOptions<ArticleResponse>): Promise<ArticleResponse> {
+    const key = `articles:item:${id}`;
+    return apiCache.load(
+      key,
+      async () => {
+        try {
+          return parseArticle(await request<unknown>(`/api/articles/${id}`));
+        } catch (error) {
+          // The backend allows /my to return an editor's own draft even when
+          // the separate GET-by-ID visibility rule denies it.
+          if ((error as { status?: number }).status === 403 && tokenStorage.getAccessToken()) {
+            const ownArticle = (await articlesApi.getAll('my')).find((article) => article.id === id);
+            if (ownArticle) return ownArticle;
+          }
+          throw error;
+        }
+      },
+      { ttlMs: 60_000, staleWhileRevalidateMs: 180_000, ...options }
+    );
   },
 
   async create(data: CreateArticleRequest): Promise<ArticleResponse> {
-    return parseArticle(await request<unknown>('/api/articles', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }));
+    const created = parseArticle(
+      await request<unknown>('/api/articles', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      })
+    );
+    invalidateArticleCaches();
+    return created;
   },
 
   async update(id: number, data: UpdateArticleRequest): Promise<ArticleResponse> {
-    return parseArticle(await request<unknown>(`/api/articles/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify(data),
-    }));
+    const updated = parseArticle(
+      await request<unknown>(`/api/articles/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      })
+    );
+    invalidateArticleCaches(id);
+    return updated;
   },
 
   async patch(id: number, data: PatchArticleRequest): Promise<ArticleResponse> {
-    return parseArticle(await request<unknown>(`/api/articles/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(data),
-    }));
+    const updated = parseArticle(
+      await request<unknown>(`/api/articles/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      })
+    );
+    invalidateArticleCaches(id);
+    return updated;
   },
 
-  delete(id: number): Promise<void> {
-    return request<void>(`/api/articles/${id}`, {
+  async delete(id: number): Promise<void> {
+    await request<void>(`/api/articles/${id}`, {
       method: 'DELETE',
     });
+    invalidateArticleCaches(id);
   },
 
-  transition(id: number, action: 'submit' | 'archive' | 'withdraw-from-review'): Promise<void> {
-    return request<void>(`/api/articles/${id}/${action}`, { method: 'POST' });
+  async transition(
+    id: number,
+    action: 'submit' | 'archive' | 'withdraw-from-review'
+  ): Promise<void> {
+    await request<void>(`/api/articles/${id}/${action}`, { method: 'POST' });
+    invalidateArticleCaches(id);
   },
 
-  moderate(id: number, decision: 'APPROVED' | 'REJECTED', rejectionReason?: string): Promise<void> {
-    return request<void>(`/api/editor/articles/${id}/moderate?decision=${decision}`, {
+  async moderate(
+    id: number,
+    decision: 'APPROVED' | 'REJECTED',
+    rejectionReason?: string
+  ): Promise<void> {
+    await request<void>(`/api/editor/articles/${id}/moderate?decision=${decision}`, {
       method: 'POST',
       body: JSON.stringify({ rejectionReason }),
     });
+    invalidateArticleCaches(id);
   },
 
   submitForReview(id: number): Promise<void> {
