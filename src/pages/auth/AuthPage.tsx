@@ -1,26 +1,32 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/core/auth/AuthContext';
 import { AUTH_NOTICE_STORAGE_KEY } from '@/core/auth/sessionHelpers';
 import { authApi } from '@/core/api/authApi';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { EmailVerificationModal } from './EmailVerificationModal';
+import { PasswordResetModal } from './PasswordResetModal';
 
 export function AuthPage() {
   const [params, setParams] = useSearchParams();
   const register = params.get('tab') === 'register';
   const { login, isAuthenticated, authNotice, clearAuthNotice } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const passwordResetEmail = typeof location.state?.passwordResetEmail === 'string'
+    ? location.state.passwordResetEmail as string : '';
 
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(passwordResetEmail);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(passwordResetEmail
+    ? 'Пароль изменён. Войдите в аккаунт с новым паролем.' : null);
+  const [resettingPassword, setResettingPassword] = useState(false);
 
   const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
   const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
@@ -122,6 +128,17 @@ export function AuthPage() {
     );
   };
 
+  const handlePasswordReset = (resetEmail: string) => {
+    setResettingPassword(false);
+    setEmail(resetEmail);
+    setPassword('');
+    setVerificationEmail(null);
+    setPendingVerificationEmail(null);
+    setError(null);
+    setParams({});
+    setSuccess('Пароль изменён. Войдите в аккаунт с новым паролем.');
+  };
+
   return (
     <div className="min-h-screen bg-background flex flex-col px-4 py-8">
       <header className="w-full max-w-5xl mx-auto">
@@ -192,6 +209,10 @@ export function AuthPage() {
             />
             Показать пароль
           </label>
+          <button type="button" disabled={busy} onClick={() => setResettingPassword(true)}
+            className="text-sm text-secondary hover:underline">
+            Забыли пароль?
+          </button>
 
           {error && (
             <div
@@ -261,6 +282,8 @@ export function AuthPage() {
         onClose={() => setVerificationEmail(null)}
         onVerified={handleEmailVerified}
       />
+      <PasswordResetModal isOpen={resettingPassword} initialEmail={email}
+        onClose={() => setResettingPassword(false)} onComplete={handlePasswordReset} />
     </div>
   );
 }

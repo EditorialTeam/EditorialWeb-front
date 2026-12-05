@@ -19,6 +19,9 @@ const PUBLIC_AUTH_ENDPOINTS = new Set([
   '/api/auth/register',
   '/api/auth/verify',
   '/api/auth/resend',
+  '/api/auth/forgotten-password-send',
+  '/api/auth/resend-password-verification',
+  '/api/auth/verify-password',
   '/api/auth/refresh',
   '/api/auth/logout',
 ]);
@@ -68,6 +71,26 @@ export function terminateBannedSession(): Error & { status: number; code: string
 
 function formatErrorMessage(data: ApiError | undefined, status: number, endpoint: string): string {
   const path = endpoint.split('?')[0];
+  const isPasswordReset = path === '/api/auth/forgotten-password-send' ||
+    path === '/api/auth/resend-password-verification' || path === '/api/auth/verify-password';
+  if (isPasswordReset) {
+    if ((status === 401 || status === 403) && !data?.code) {
+      return path === '/api/auth/forgotten-password-send'
+        ? 'Не удалось запросить код. Возможно, письмо уже отправлено или аккаунт ещё не активирован. Если код уже есть, нажмите «У меня уже есть код».'
+        : 'Смена пароля доступна только для активного аккаунта. Проверьте email и подтвердите регистрацию.';
+    }
+    if (data?.code === 'ACCOUNT_NOT_FOUND') {
+      return path === '/api/auth/forgotten-password-send'
+        ? 'Аккаунт с таким email не найден. Проверьте адрес.'
+        : 'Аккаунт или запрос смены пароля не найден. Вернитесь к email и запросите новый код.';
+    }
+    if (path === '/api/auth/verify-password' && data?.code === 'CODE_EXPIRED') {
+      return 'Срок действия кода истёк. Нажмите «Отправить код повторно» и используйте новое письмо.';
+    }
+    if (path === '/api/auth/verify-password' && status === 400 && (!data?.code || data.code === 'VALIDATION_ERROR')) {
+      return 'Проверьте email, шестизначный код и новый пароль: он должен содержать не менее 6 символов.';
+    }
+  }
   if (path === '/api/auth/login' && (
     data?.code === 'INVALID_CREDENTIALS' || data?.code === 'ACCOUNT_NOT_FOUND' ||
     (status === 401 && !data?.code)
@@ -77,7 +100,7 @@ function formatErrorMessage(data: ApiError | undefined, status: number, endpoint
   if (data?.code === 'TIMED_OUT') {
     return path === '/api/auth/register'
       ? 'Повторная регистрация доступна через 20 минут после последней отправки кода. Если вы уже регистрировались, войдите и откройте окно подтверждения почты.'
-      : path === '/api/auth/resend'
+      : path === '/api/auth/resend' || path === '/api/auth/resend-password-verification'
         ? 'Пока нельзя отправить новый код. Между письмами должна пройти минута, а после исчерпания попыток — 10 минут. Попробуйте позже.'
         : 'Подтверждение временно заблокировано. Подождите до 10 минут и попробуйте ещё раз.';
   }

@@ -20,6 +20,10 @@ export interface ResendEmailRequest {
   email: string;
 }
 
+export interface PasswordResetRequest extends VerifyEmailRequest {
+  password: string;
+}
+
 export interface AccountRegisterResponse {
   username: string;
   email: string;

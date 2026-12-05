@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { AuthUser, LoginRequest, RegisterAccountRequest } from '../api/types';
+import { AuthUser, LoginRequest, PasswordResetRequest, RegisterAccountRequest } from '../api/types';
 import { authApi } from '../api/authApi';
 import { apiCache } from '../api/apiCache';
 import { userApi } from '../api/userApi';
@@ -36,6 +36,7 @@ interface AuthContextType {
   clearAuthNotice: () => void;
   login: (data: LoginRequest) => Promise<void>;
   register: (data: RegisterAccountRequest) => Promise<void>;
+  resetPassword: (data: PasswordResetRequest) => Promise<void>;
   logout: () => Promise<void>;
   syncSession: (options?: SyncSessionOptions) => Promise<void>;
 }
@@ -276,6 +277,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await authApi.register(data);
   };
 
+  const clearLocalSession = () => {
+    clearAuthNotice();
+    resetSessionVerification();
+    hydratedAccountIdRef.current = null;
+    tokenStorage.clear();
+    apiCache.clear();
+    setUser(null);
+  };
+
+  const resetPassword = async (data: PasswordResetRequest) => {
+    await authApi.resetPassword(data);
+    // The backend has revoked all refresh tokens. Require a new login here too.
+    clearLocalSession();
+  };
+
   const logout = async () => {
     const refreshToken = tokenStorage.getRefreshToken();
     if (refreshToken) {
@@ -285,12 +301,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         console.warn('Logout request failed:', e);
       }
     }
-    clearAuthNotice();
-    resetSessionVerification();
-    hydratedAccountIdRef.current = null;
-    tokenStorage.clear();
-    apiCache.clear();
-    setUser(null);
+    clearLocalSession();
   };
 
   const canWrite = Boolean(
@@ -312,6 +323,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         clearAuthNotice,
         login,
         register,
+        resetPassword,
         logout,
         syncSession,
       }}
