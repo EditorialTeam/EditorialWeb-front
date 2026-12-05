@@ -236,7 +236,7 @@ export const ReaderPage: React.FC = () => {
             className="text-xs gap-1.5"
             title="Скопировать ссылку на публикацию"
           >
-            {isCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
+            {isCopied ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
             <span className="hidden sm:inline">{isCopied ? 'Скопировано' : 'Поделиться'}</span>
           </Button>
 

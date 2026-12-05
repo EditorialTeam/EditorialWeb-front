@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { EmailVerificationModal } from './EmailVerificationModal';
 import { PasswordResetModal } from './PasswordResetModal';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 
 export function AuthPage() {
   const [params, setParams] = useSearchParams();
@@ -141,10 +142,11 @@ export function AuthPage() {
 
   return (
     <div className="min-h-screen bg-background flex flex-col px-4 py-8">
-      <header className="w-full max-w-5xl mx-auto">
+      <header className="w-full max-w-5xl mx-auto flex items-center justify-between gap-4">
         <Link to="/" className="text-xl font-bold tracking-tight">
           Editorial
         </Link>
+        <ThemeToggle />
       </header>
       <main className="my-auto py-12 w-full max-w-md mx-auto">
         <form

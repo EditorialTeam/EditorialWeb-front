@@ -153,7 +153,7 @@ export const ArticleEditorPage: React.FC = () => {
   if (!canWrite) {
     return (
       <div className="max-w-xl mx-auto my-12 bg-surface border border-outline-variant rounded-xl p-8 text-center space-y-4">
-        <div className="w-12 h-12 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center mx-auto">
+        <div className="w-12 h-12 rounded-full bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 flex items-center justify-center mx-auto">
           <ShieldAlert className="w-6 h-6" />
         </div>
         <h2 className="text-xl font-bold text-on-surface">Доступ ограничен</h2>
@@ -365,6 +365,7 @@ export const ArticleEditorPage: React.FC = () => {
         )}
 
         {article ? <ArticleMedia key={article.id} articleId={article.id} editable coverObjectKey={article.coverObjectKey}
+          onCoverChange={objectKey => setArticle(current => current?.id === article.id ? { ...current, coverObjectKey: objectKey } : current)}
           onInsert={url => setContent(current => `${current}\n\n![Описание изображения](${url})\n`)}
           onReplace={(previous, next) => setContent(current => next ? current.split(previous).join(next) : current.replace(/!\[[^\]]*\]\(([^)]+)\)/g, (match, url: string) => url === previous ? '' : match))} />
           : <p className="text-sm text-secondary">Создайте черновик, чтобы загрузить обложку и изображения.</p>}

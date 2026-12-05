@@ -57,7 +57,7 @@ const STATUS_FILTER_OPTIONS: SelectOption[] = [
 const STATUS_BADGE: Record<AccountStatus, { label: string; className: string }> = {
   ACTIVE: {
     label: 'Активен',
-    className: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
+    className: 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800',
   },
   BANNED: {
     label: 'Заблокирован',
@@ -65,11 +65,11 @@ const STATUS_BADGE: Record<AccountStatus, { label: string; className: string }> 
   },
   PENDING: {
     label: 'Ожидает',
-    className: 'bg-amber-500/10 text-amber-700 border border-amber-500/20',
+    className: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20',
   },
   AWAIT_VERIFICATION: {
     label: 'Не подтверждён',
-    className: 'bg-amber-500/10 text-amber-700 border border-amber-500/20',
+    className: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20',
   },
 };
 
@@ -436,14 +436,14 @@ export const AdminPanelPage: React.FC = () => {
       {notice && (
         <div
           role="status"
-          className="flex items-center justify-between gap-3 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs"
+          className="flex items-center justify-between gap-3 p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs"
         >
           <span>{notice}</span>
           <button
             type="button"
             onClick={() => setNotice(null)}
             aria-label="Закрыть уведомление"
-            className="text-emerald-700 hover:text-emerald-900"
+            className="text-emerald-700 dark:text-emerald-300 hover:text-emerald-900 dark:hover:text-emerald-100"
           >
             <X className="w-4 h-4" />
           </button>
@@ -543,7 +543,7 @@ export const AdminPanelPage: React.FC = () => {
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => setModerationTarget({ account: acc, action: 'unban' })}
-                                className="text-emerald-700 hover:bg-emerald-50"
+                                className="text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950"
                                 title="Разблокировать аккаунт"
                               >
                                 <ShieldCheck className="w-3.5 h-3.5 mr-1" />

@@ -2,6 +2,7 @@ import React from 'react';
 import { RouterProvider } from 'react-router-dom';
 import { useAuth, AuthProvider } from '@/core/auth/AuthContext';
 import { router } from './router';
+import { ThemeProvider } from '@/core/theme/ThemeContext';
 
 function SessionRouter() {
   const { isLoading } = useAuth();
@@ -10,8 +11,10 @@ function SessionRouter() {
 
 export const App: React.FC = () => {
   return (
-    <AuthProvider>
-      <SessionRouter />
-    </AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <SessionRouter />
+      </AuthProvider>
+    </ThemeProvider>
   );
 };

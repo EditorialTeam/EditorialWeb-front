@@ -100,7 +100,7 @@ export const ModerationQueuePage: React.FC = () => {
             <span className="text-xs uppercase font-bold tracking-wider text-secondary">
               Редакционный цикл
             </span>
-            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/10 text-amber-700">
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/10 text-amber-700 dark:text-amber-300">
               Очередь: {articles.length}
             </span>
           </div>
@@ -129,7 +129,7 @@ export const ModerationQueuePage: React.FC = () => {
         </div>
       ) : articles.length === 0 ? (
         <div className="py-20 text-center rounded-xl border border-dashed border-outline-variant bg-surface space-y-4">
-          <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+          <div className="w-12 h-12 rounded-full bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
             <CheckCircle2 className="w-6 h-6" />
           </div>
           <div className="space-y-1">

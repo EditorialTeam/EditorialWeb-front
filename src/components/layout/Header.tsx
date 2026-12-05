@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/core/auth/AuthContext';
 import { Button } from '@/components/ui/Button';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { ChevronDown, LogOut, Menu, PenLine, UserRound, X } from 'lucide-react';
 
 export function Header() {
@@ -61,6 +62,7 @@ export function Header() {
         <Link to="/" className="appbar__brand" aria-label="Editorial — лента">Editorial<span aria-hidden="true">.</span></Link>
         <nav aria-label="Основная навигация" className="appbar__navigation">{navigation}</nav>
         <div className="appbar__actions">
+          <ThemeToggle />
           {canWrite && <Link to="/editor" className={`appbar__write${location.pathname === '/editor' ? ' appbar__write--active' : ''}`}><PenLine className="w-4 h-4" /><span>Написать</span></Link>}
           {isAuthenticated && user ? (
             <div ref={account} className="appbar__account" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setAccountOpen(false); }}>

@@ -48,8 +48,17 @@ export const filesApi = {
     apiCache.invalidate(`articles:item:${articleId}`);
     return res;
   },
-  delete: async (articleId: number, imageId: number) => {
-    await request<void>(`/api/articles/file/${articleId}/${imageId}`, { method: 'DELETE' });
+  delete: async (articleId: number, imageId: number, category: 'COVER' | 'ARTICLE_IMAGE' = 'ARTICLE_IMAGE') => {
+    await request<void>(`/api/articles/file/${articleId}/${imageId}?category=${category}`, { method: 'DELETE' });
     apiCache.invalidate(`files:article:${articleId}`);
+    if (category === 'COVER') {
+      apiCache.invalidate('articles:list:');
+      apiCache.invalidate('articles:page:');
+      apiCache.invalidate(`articles:item:${articleId}`);
+    }
+  },
+  deleteCover: (articleId: number): Promise<void> => {
+    // The controller requires a numeric imageId, but ignores it for COVER.
+    return filesApi.delete(articleId, 0, 'COVER');
   },
 };
