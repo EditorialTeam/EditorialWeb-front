@@ -24,6 +24,11 @@ export function AuthPage() {
 
   const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
   const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
+  const [codeSentAt, setCodeSentAt] = useState<Record<string, number>>({});
+
+  const handleCodeSent = (sentEmail: string) => {
+    setCodeSentAt((previous) => ({ ...previous, [sentEmail]: Date.now() }));
+  };
 
   useEffect(() => {
     let isBanned = authNotice === 'banned';
@@ -49,6 +54,7 @@ export function AuthPage() {
     setBusy(true);
     setError(null);
     setSuccess(null);
+    setPendingVerificationEmail(null);
 
     const normalizedEmail = email.trim().toLowerCase();
 
@@ -72,6 +78,7 @@ export function AuthPage() {
           displayName: trimmedDisplayName,
         });
         setPassword('');
+        handleCodeSent(normalizedEmail);
         setPendingVerificationEmail(normalizedEmail);
         setVerificationEmail(normalizedEmail);
       } else {
@@ -79,7 +86,14 @@ export function AuthPage() {
       }
     } catch (err) {
       const problem = err as Error & { code?: string; status?: number };
-      if (problem.code === 'ACCOUNT_STILL_PENDING') {
+      if (register && problem.code === 'CODE_NOT_SENT' && (problem.status ?? 0) >= 500) {
+        setPassword('');
+        setPendingVerificationEmail(normalizedEmail);
+        setError('Аккаунт создан, но письмо с кодом отправить не удалось. Откройте подтверждение почты и нажмите «Отправить код повторно».');
+      } else if (register && problem.code === 'TIMED_OUT') {
+        setPendingVerificationEmail(normalizedEmail);
+        setError(problem.message);
+      } else if (problem.code === 'ACCOUNT_STILL_PENDING') {
         setPendingVerificationEmail(normalizedEmail || null);
         setError(
           'Аккаунт ещё не активирован: подтвердите почту кодом из письма или подождите несколько секунд, пока создаётся профиль.'
@@ -164,8 +178,8 @@ export function AuthPage() {
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             required
-            minLength={6}
-            maxLength={100}
+            minLength={register ? 6 : undefined}
+            maxLength={register ? 100 : undefined}
             autoComplete={register ? 'new-password' : 'current-password'}
             disabled={busy}
             helperText={register ? 'От 6 до 100 символов' : undefined}
@@ -242,6 +256,8 @@ export function AuthPage() {
 
       <EmailVerificationModal
         email={verificationEmail}
+        lastSentAt={verificationEmail ? codeSentAt[verificationEmail] ?? 0 : 0}
+        onCodeSent={handleCodeSent}
         onClose={() => setVerificationEmail(null)}
         onVerified={handleEmailVerified}
       />

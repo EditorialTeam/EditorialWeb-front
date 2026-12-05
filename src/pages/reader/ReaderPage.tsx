@@ -326,7 +326,7 @@ export const ReaderPage: React.FC = () => {
           </ReactMarkdown>
         </div>
 
-        <ArticleMedia key={article.id} articleId={article.id} />
+        {user && <ArticleMedia key={article.id} articleId={article.id} />}
         {/* Article Reactions */}
         <ArticleReactions articleId={article.id} isPublished={article.status === 'PUBLISHED'} />
 

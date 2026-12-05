@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { CommentResponse } from '@/core/api/types';
 import { commentsApi } from '@/core/api/commentsApi';
 import { useAuth } from '@/core/auth/AuthContext';
@@ -71,8 +72,7 @@ export function CommentsSection({ articleId, articleAuthorId, isPublished }: Com
     setTotalPages(0);
     setTotalElements(0);
     setLoading(true);
-    if (isAuthenticated) void loadComments();
-    else { setLoading(false); setRefreshing(false); }
+    void loadComments();
     return () => { requestId.current++; };
   }, [loadComments, isAuthenticated, user?.accountId]);
 
@@ -94,15 +94,15 @@ export function CommentsSection({ articleId, articleAuthorId, isPublished }: Com
         <h2 className="text-xl font-semibold">
           Комментарии{totalElements > 0 ? ` (${totalElements})` : ''}
         </h2>
-        {isAuthenticated && <button type="button" onClick={() => void loadComments(true)} disabled={refreshing} aria-label="Обновить комментарии" className="flex items-center gap-2 text-sm text-secondary hover:text-primary disabled:opacity-50"><RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} /><span className="hidden sm:inline">Обновить</span></button>}
+        <button type="button" onClick={() => void loadComments(true)} disabled={refreshing} aria-label="Обновить комментарии" className="flex items-center gap-2 text-sm text-secondary hover:text-primary disabled:opacity-50"><RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} /><span className="hidden sm:inline">Обновить</span></button>
       </div>
-      {!isAuthenticated ? <p className="text-sm text-secondary">Войдите, чтобы читать и оставлять комментарии.</p>
+      {!isAuthenticated ? <p className="text-sm text-secondary"><Link to="/auth" className="text-primary hover:underline">Войдите</Link>, чтобы оставлять комментарии.</p>
         : !isPublished ? <p className="text-sm text-secondary">Комментирование доступно после публикации статьи.</p>
           : <CommentComposer key={`${articleId}-${user?.accountId}`} label="Ваш комментарий" submitLabel="Опубликовать" onSubmit={create} />}
       {error && <p role="alert" className="text-sm text-error">{error}</p>}
       <div aria-busy={refreshing || loadingMore}>
         {loading ? <p className="py-6 text-sm text-secondary">Загрузка комментариев…</p>
-          : !comments.length && isAuthenticated && !error ? <p className="py-6 text-sm text-secondary">Комментариев пока нет.</p>
+          : !comments.length && !error ? <p className="py-6 text-sm text-secondary">Комментариев пока нет.</p>
             : (
               <>
                 {comments.map(comment => <CommentItem key={comment.id} comment={comment} articleId={articleId} articleAuthorId={articleAuthorId} isPublished={isPublished} onRefresh={() => void loadComments(true)} />)}

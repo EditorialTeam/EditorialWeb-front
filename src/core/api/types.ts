@@ -1,5 +1,5 @@
 export type AccountRole = 'ADMIN' | 'EDITOR' | 'AUTHOR' | 'USER';
-export type AccountStatus = 'PENDING' | 'ACTIVE' | 'BANNED' | 'AWAITING_VERIFICATION';
+export type AccountStatus = 'PENDING' | 'ACTIVE' | 'BANNED' | 'AWAIT_VERIFICATION';
 
 export type ArticleStatus = 'DRAFT' | 'PENDING_REVIEW' | 'PUBLISHED' | 'REJECTED' | 'ARCHIVED';
 export type ArticleScope = 'published' | 'my' | 'review';
@@ -14,6 +14,10 @@ export interface RegisterAccountRequest {
 export interface VerifyEmailRequest {
   email: string;
   emailCode: string;
+}
+
+export interface ResendEmailRequest {
+  email: string;
 }
 
 export interface AccountRegisterResponse {

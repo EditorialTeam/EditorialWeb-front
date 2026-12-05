@@ -45,11 +45,6 @@ export const CatalogPage: React.FC = () => {
   const loadArticles = useCallback(async (force = false) => {
     const currentRequest = ++requestId.current;
     if (authLoading) return;
-    if (!isAuthenticated) {
-      setArticles([]);
-      setIsLoading(false);
-      return;
-    }
     setIsLoading(true);
     setError(null);
     try {
@@ -262,13 +257,7 @@ export const CatalogPage: React.FC = () => {
       </div>
 
       {/* Main Content Area */}
-      {!authLoading && !isAuthenticated ? (
-        <div className="bg-surface border border-outline-variant rounded-xl p-8 text-center max-w-md mx-auto my-12 space-y-4">
-          <h2 className="text-xl font-bold text-on-surface">Войдите, чтобы читать статьи</h2>
-          <p className="text-sm text-secondary">Публикации Editorial доступны пользователям с аккаунтом.</p>
-          <Link to="/auth" className="inline-block"><Button size="sm">Войти в аккаунт</Button></Link>
-        </div>
-      ) : isLoading || authLoading ? (
+      {isLoading || authLoading ? (
         <div aria-busy="true" aria-label="Загрузка публикаций" className="divide-y divide-outline-variant">
           {[1, 2, 3].map(i => <div key={i} className="py-7 animate-pulse space-y-3"><div className="h-3 bg-surface-container w-32" /><div className="h-7 bg-surface-container w-3/4" /><div className="h-4 bg-surface-container w-1/2" /></div>)}
         </div>

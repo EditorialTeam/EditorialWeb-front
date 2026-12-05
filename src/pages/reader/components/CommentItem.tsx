@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { CommentResponse } from '@/core/api/types';
 import { commentsApi } from '@/core/api/commentsApi';
 import { useAuth } from '@/core/auth/AuthContext';
@@ -104,7 +105,7 @@ export function CommentItem({ comment, articleId, articleAuthorId, isPublished, 
   return (
     <article className={`comment-item ${depth === 0 ? 'comment-item--root' : ''}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary">
-        <span className="font-semibold text-on-surface">{name}</span>
+        <Link to={`/user/${comment.authorAccountId}`} className="font-semibold text-on-surface hover:underline">{name}</Link>
         {comment.authorAccountId === articleAuthorId && <span>Автор статьи</span>}
         {dateLabel && <time dateTime={comment.createdAt}>{dateLabel}</time>}
         {comment.updatedAt && !comment.deleted && <span>изменено</span>}
