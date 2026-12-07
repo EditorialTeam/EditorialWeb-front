@@ -1,5 +1,4 @@
-import { articleTimestamp } from '@/core/utils/articleDate';
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, useId } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { articlesApi } from '@/core/api/articlesApi';
 import { ArticleResponse, ArticleScope } from '@/core/api/types';
@@ -8,6 +7,8 @@ import { ArticleCard } from './ArticleCard';
 import { Button } from '@/components/ui/Button';
 import { Pagination } from '@/components/ui/Pagination';
 import { Select, SelectOption } from '@/components/ui/Select';
+import { loadArticlePopularity } from '@/core/api/articlePopularity';
+import { compareArticles, ArticleSort } from '@/core/utils/articleSort';
 import {
   Search,
   PenSquare,
@@ -19,10 +20,24 @@ import {
   ArrowUpNarrowWide,
   ArrowDownAZ,
   Users,
+  SlidersHorizontal,
+  ChevronDown,
+  Smile,
+  MessageCircle,
+  LockKeyhole,
 } from 'lucide-react';
 
+interface PopularityState {
+  key: string;
+  status: 'loading' | 'ready' | 'error';
+  scores: Record<number, number>;
+  loaded: number;
+  error?: string;
+}
+const EMPTY_SCORES: Record<number, number> = {};
+
 export const CatalogPage: React.FC = () => {
-  const { canWrite, canModerate, isAuthenticated, isLoading: authLoading } = useAuth();
+  const { user, canWrite, canModerate, isAuthenticated, isLoading: authLoading } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedView = searchParams.get('view');
   const scope: ArticleScope = requestedView === 'my' && isAuthenticated ? 'my'
@@ -36,7 +51,14 @@ export const CatalogPage: React.FC = () => {
   // Filters and sorting
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAuthor, setSelectedAuthor] = useState<string>('all');
-  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'title'>('newest');
+  const [sortBy, setSortBy] = useState<ArticleSort>('newest');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersId = useId();
+  const filtersButton = useRef<HTMLButtonElement>(null);
+  const [popularity, setPopularity] = useState<PopularityState | null>(null);
+  const [rankingRevision, setRankingRevision] = useState(0);
+  const forceRankingRefresh = useRef(false);
+  const refreshRanking = () => { forceRankingRefresh.current = true; setRankingRevision(value => value + 1); };
 
   // Pagination (prepared for server pagination)
   const [currentPage, setCurrentPage] = useState(1);
@@ -71,6 +93,45 @@ export const CatalogPage: React.FC = () => {
     return () => { requestId.current += 1; };
   }, [loadArticles]);
 
+  useEffect(() => {
+    if ((sortBy === 'reactions' || sortBy === 'comments')
+      && (scope !== 'published' || (sortBy === 'reactions' && !isAuthenticated))) setSortBy('newest');
+  }, [scope, sortBy, isAuthenticated]);
+
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setFiltersOpen(false); filtersButton.current?.focus(); }
+    };
+    document.addEventListener('keydown', close);
+    return () => document.removeEventListener('keydown', close);
+  }, [filtersOpen]);
+
+  const popularityMetric = scope === 'published' && (sortBy === 'reactions' || sortBy === 'comments') ? sortBy : null;
+  const popularityIds = useMemo(() => articles.filter(a => !a.status || a.status === 'PUBLISHED').map(a => a.id).sort((a, b) => a - b).join(','), [articles]);
+  const popularityKey = `${popularityMetric}:${user?.accountId ?? 'guest'}:${rankingRevision}:${popularityIds}`;
+  const currentPopularity = popularity?.key === popularityKey ? popularity : null;
+  const scores = currentPopularity?.status === 'ready' ? currentPopularity.scores : EMPTY_SCORES;
+
+  useEffect(() => {
+    if (!popularityMetric || isLoading || authLoading || error || (popularityMetric === 'reactions' && !isAuthenticated)) return;
+    let active = true;
+    const force = forceRankingRefresh.current;
+    forceRankingRefresh.current = false;
+    const ids = popularityIds ? popularityIds.split(',').map(Number) : [];
+    setPopularity({ key: popularityKey, status: 'loading', scores: {}, loaded: 0 });
+    void loadArticlePopularity(ids, popularityMetric, {
+      force,
+      isCancelled: () => !active,
+      onProgress: loaded => { if (active) setPopularity(current => current?.key === popularityKey ? { ...current, loaded } : current); },
+    }).then(result => {
+      if (active) setPopularity({ key: popularityKey, status: 'ready', scores: result, loaded: ids.length });
+    }).catch((err: Error) => {
+      if (active) setPopularity({ key: popularityKey, status: 'error', scores: {}, loaded: 0, error: err.message || 'Не удалось загрузить популярные статьи.' });
+    });
+    return () => { active = false; };
+  }, [popularityMetric, popularityIds, popularityKey, rankingRevision, isLoading, authLoading, error, isAuthenticated]);
+
   // Unique authors for filter dropdown
   const authorOptions = useMemo(() => {
     const ids = Array.from(new Set(articles.map((a) => a.authorAccountId))).sort(
@@ -98,6 +159,10 @@ export const CatalogPage: React.FC = () => {
     { value: 'newest', label: 'Сначала новые', icon: <ArrowDownWideNarrow className="w-3.5 h-3.5" /> },
     { value: 'oldest', label: 'Сначала старые', icon: <ArrowUpNarrowWide className="w-3.5 h-3.5" /> },
     { value: 'title', label: 'По названию', icon: <ArrowDownAZ className="w-3.5 h-3.5" /> },
+    ...(scope === 'published' ? [
+      ...(isAuthenticated ? [{ value: 'reactions', label: 'По реакциям', icon: <Smile className="w-3.5 h-3.5" /> }] : []),
+      { value: 'comments', label: 'Обсуждаемые', icon: <MessageCircle className="w-3.5 h-3.5" /> },
+    ] : []),
   ];
 
   // Filter & sort logic
@@ -115,13 +180,8 @@ export const CatalogPage: React.FC = () => {
 
         return matchesQuery && matchesAuthor;
       })
-      .sort((a, b) => {
-        if (sortBy === 'newest') return (articleTimestamp(b) ?? 0) - (articleTimestamp(a) ?? 0) || b.id - a.id;
-        if (sortBy === 'oldest') return (articleTimestamp(a) ?? 0) - (articleTimestamp(b) ?? 0) || a.id - b.id;
-        if (sortBy === 'title') return a.title.localeCompare(b.title, 'ru');
-        return 0;
-      });
-  }, [articles, searchQuery, selectedAuthor, sortBy]);
+      .sort((a, b) => compareArticles(a, b, sortBy, scores));
+  }, [articles, searchQuery, selectedAuthor, sortBy, scores]);
 
   // Client pagination slice
   const totalPages = Math.max(1, Math.ceil(filteredArticles.length / pageSize));
@@ -139,8 +199,10 @@ export const CatalogPage: React.FC = () => {
     setCurrentPage((page) => Math.min(page, totalPages));
   }, [totalPages]);
 
-  const showLead = scope === 'published' && currentPage === 1 && sortBy === 'newest'
+  const showLead = scope === 'published' && currentPage === 1 && (sortBy === 'newest' || popularityMetric !== null)
     && !searchQuery.trim() && selectedAuthor === 'all';
+  const hiddenFilterCount = Number(selectedAuthor !== 'all') + Number(sortBy === 'oldest' || sortBy === 'title');
+  const resetFilters = () => { setSearchQuery(''); setSelectedAuthor('all'); setSortBy('newest'); };
 
   return (
     <div className="space-y-8 animate-in fade-in duration-200">
@@ -185,8 +247,8 @@ export const CatalogPage: React.FC = () => {
           ))}
         </div>
 
-        {/* Search & Custom Select Toolbar */}
-        <div className="feed-toolbar">
+        {/* Search stays visible; secondary controls expand beneath it. */}
+        <div className="feed-search-row">
           {/* Search Bar */}
           <div className="feed-search">
             <Search className="w-4 h-4 text-on-surface-variant/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -208,55 +270,26 @@ export const CatalogPage: React.FC = () => {
             )}
           </div>
 
-          {/* Styled Author Select */}
-          <div className="min-w-0">
-            <Select
-              value={selectedAuthor}
-              onChange={setSelectedAuthor}
-              options={authorSelectOptions}
-              placeholder="Все авторы"
-            />
-          </div>
-
-          {/* Styled Sort Select */}
-          <div className="min-w-0">
-            <Select
-              value={sortBy}
-              onChange={(val) => setSortBy(val as any)}
-              options={sortSelectOptions}
-              placeholder="Сортировка"
-            />
-          </div>
+          <button ref={filtersButton} type="button" className={`feed-filter-toggle${filtersOpen ? ' feed-filter-toggle--open' : ''}`} aria-expanded={filtersOpen} aria-controls={filtersId} onClick={() => setFiltersOpen(value => !value)}><SlidersHorizontal className="w-4 h-4" /><span>Фильтры</span>{hiddenFilterCount > 0 && <span className="feed-filter-count">{hiddenFilterCount}</span>}<ChevronDown className={`w-3.5 h-3.5 transition-transform ${filtersOpen ? 'rotate-180' : ''}`} /></button>
         </div>
 
-        {/* Selected Author Quick View Bar */}
-        {selectedAuthor !== 'all' && (
-          <div className="feed-author-filter">
-            <div className="flex items-center gap-2">
-              <UserIcon className="w-4 h-4 text-primary" />
-              <span className="text-secondary">Публикации автора:</span>
-              <span className="font-bold text-on-surface">
-                {authorSelectOptions.find((o) => o.value === selectedAuthor)?.label}
-              </span>
-            </div>
-            <div className="flex items-center gap-3">
-              <Link
-                to={`/user/${selectedAuthor}`}
-                className="font-semibold text-primary hover:underline flex items-center gap-1 transition-colors"
-              >
-                <span>Смотреть страницу автора</span>
-                <span>→</span>
-              </Link>
-              <button
-                onClick={() => setSelectedAuthor('all')}
-                className="text-secondary hover:text-error transition-colors p-0.5 rounded"
-                aria-label="Сбросить фильтр автора"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
+        <div id={filtersId} className="feed-filter-panel" hidden={!filtersOpen}>
+          <Select label="Автор" value={selectedAuthor} onChange={setSelectedAuthor} options={authorSelectOptions} placeholder="Все авторы" />
+          <Select label="Порядок статей" value={sortBy} onChange={value => setSortBy(value as ArticleSort)} options={sortSelectOptions} placeholder="Сортировка" />
+        </div>
+
+        {scope === 'published' && <div className="feed-sort-modes" role="group" aria-label="Порядок публикаций">
+          <button type="button" aria-pressed={sortBy === 'newest'} onClick={() => setSortBy('newest')}>Новые</button>
+          {isAuthenticated ? <button type="button" aria-pressed={sortBy === 'reactions'} onClick={() => setSortBy('reactions')}><Smile className="w-3.5 h-3.5" />По реакциям</button> : <Link to="/auth" title="Войдите, чтобы сортировать по реакциям"><LockKeyhole className="w-3.5 h-3.5" />По реакциям</Link>}
+          <button type="button" aria-pressed={sortBy === 'comments'} onClick={() => setSortBy('comments')}><MessageCircle className="w-3.5 h-3.5" />Обсуждаемые</button>
+        </div>}
+        {popularityMetric && <p className="feed-sort-description">{popularityMetric === 'reactions' ? 'По сумме всех реакций читателей.' : 'По числу начатых обсуждений под статьёй.'}</p>}
+
+        {(selectedAuthor !== 'all' || sortBy === 'oldest' || sortBy === 'title' || searchQuery.trim()) && <div className="feed-active-filters">
+          {selectedAuthor !== 'all' && <span className="feed-filter-chip"><Link to={`/user/${selectedAuthor}`}>{authorSelectOptions.find(o => o.value === selectedAuthor)?.label}</Link><button type="button" aria-label="Сбросить фильтр автора" onClick={() => setSelectedAuthor('all')}><X className="w-3.5 h-3.5" /></button></span>}
+          {(sortBy === 'oldest' || sortBy === 'title') && <span className="feed-filter-chip">{sortSelectOptions.find(o => o.value === sortBy)?.label}<button type="button" aria-label="Сбросить сортировку" onClick={() => setSortBy('newest')}><X className="w-3.5 h-3.5" /></button></span>}
+          <button type="button" className="feed-clear-filters" onClick={resetFilters}>Сбросить всё</button>
+        </div>}
       </div>
 
       {/* Main Content Area */}
@@ -271,6 +304,10 @@ export const CatalogPage: React.FC = () => {
             <RefreshCw className="w-4 h-4" />
             Повторить попытку
           </Button>
+        </div>
+      ) : popularityMetric && articles.length > 0 && currentPopularity?.status !== 'ready' ? (
+        <div className="feed-ranking-state" role="status" aria-live="polite" aria-busy={currentPopularity?.status !== 'error'}>
+          {currentPopularity?.status === 'error' ? <><p className="text-sm text-error">{currentPopularity.error}</p><div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" onClick={refreshRanking}>Повторить</Button><Button variant="ghost" size="sm" onClick={() => setSortBy('newest')}>Показать новые</Button></div></> : <><RefreshCw className="w-4 h-4 animate-spin text-secondary" /><p className="text-sm text-secondary">{popularityMetric === 'reactions' ? 'Собираем реакции' : 'Собираем обсуждения'}… {currentPopularity?.loaded ?? 0} / {articles.length}</p></>}
         </div>
       ) : filteredArticles.length === 0 ? (
         <div className="bg-surface border border-outline-variant rounded-xl p-12 text-center max-w-lg mx-auto my-12 space-y-4">
@@ -287,10 +324,7 @@ export const CatalogPage: React.FC = () => {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => {
-                setSearchQuery('');
-                setSelectedAuthor('all');
-              }}
+              onClick={resetFilters}
             >
               Сбросить фильтры
             </Button>
@@ -299,7 +333,8 @@ export const CatalogPage: React.FC = () => {
       ) : (
         <>
           <div className="feed-summary">
-            <span>{searchQuery || selectedAuthor !== 'all' ? 'Результаты поиска' : scope === 'published' ? 'Публикации' : 'Статьи'}</span>
+            <span>{searchQuery || selectedAuthor !== 'all' ? 'Результаты поиска' : popularityMetric === 'reactions' ? 'Больше всего реакций' : popularityMetric === 'comments' ? 'Самые обсуждаемые' : scope === 'published' ? 'Публикации' : 'Статьи'}</span>
+            {popularityMetric && <button type="button" onClick={refreshRanking} className="feed-refresh-ranking" aria-label="Обновить рейтинг"><RefreshCw className="w-3.5 h-3.5" />Обновить</button>}
             <span role="status" aria-live="polite" aria-label={`Найдено статей: ${filteredArticles.length}`}>{filteredArticles.length}</span>
           </div>
           <div className={`publication-feed${showLead && paginatedArticles.length >= 3 ? ' publication-feed--mosaic' : ''}`} aria-label="Лента публикаций">
@@ -308,6 +343,7 @@ export const CatalogPage: React.FC = () => {
                 key={article.id}
                 article={article}
                 variant={showLead && index === 0 ? 'lead' : 'feed'}
+                activity={popularityMetric && currentPopularity?.status === 'ready' ? { metric: popularityMetric, count: scores[article.id] } : undefined}
               />
             ))}
           </div>

@@ -11,3 +11,7 @@ export const reactionOptions: { type: ReactionType; label: string; emoji: string
   { type: 'FIRE', label: 'Огонь', emoji: '🔥' },
   { type: 'FROZEN', label: 'Холодно', emoji: '🥶' },
 ];
+
+export function sortedReactionOptions(counts: Record<string, number>) {
+  return [...reactionOptions].sort((a, b) => (counts[b.type] ?? 0) - (counts[a.type] ?? 0));
+}

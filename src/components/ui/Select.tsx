@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useId } from 'react';
 import { cn } from '@/core/utils/cn';
 import { ChevronDown, Check } from 'lucide-react';
 
@@ -29,6 +29,7 @@ export const Select: React.FC<SelectProps> = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const id = useId();
 
   const selectedOption = options.find((opt) => opt.value === value);
 
@@ -55,19 +56,22 @@ export const Select: React.FC<SelectProps> = ({
   return (
     <div className={cn('relative w-full', className)} ref={containerRef}>
       {label && (
-        <label className="block text-xs font-semibold text-on-surface mb-1.5">{label}</label>
+        <span id={`${id}-label`} className="block text-xs font-semibold text-on-surface mb-1.5">{label}</span>
       )}
 
       {/* Trigger Button */}
       <button
         type="button"
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? `${id}-options` : undefined}
+        aria-labelledby={label ? `${id}-label ${id}-value` : undefined}
         onClick={() => setIsOpen(!isOpen)}
         className={cn(
           'w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm rounded-md border border-outline-variant bg-surface text-on-surface hover:border-outline hover:bg-surface-container/30 transition-colors focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary',
           isOpen && 'border-primary ring-1 ring-primary'
         )}
       >
-        <div className="flex items-center gap-2 truncate">
+        <div id={`${id}-value`} className="flex items-center gap-2 truncate">
           {icon && <span className="text-secondary shrink-0">{icon}</span>}
           {selectedOption ? (
             <span className="truncate font-medium flex items-center gap-2">
@@ -88,7 +92,7 @@ export const Select: React.FC<SelectProps> = ({
 
       {/* Popover Dropdown */}
       {isOpen && (
-        <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-surface rounded-md border border-outline-variant shadow-lg py-1 max-h-60 overflow-y-auto animate-in fade-in zoom-in-95 duration-100">
+        <div id={`${id}-options`} className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-surface rounded-md border border-outline-variant shadow-lg py-1 max-h-60 overflow-y-auto animate-in fade-in zoom-in-95 duration-100">
           {options.map((option) => {
             const isSelected = option.value === value;
             return (

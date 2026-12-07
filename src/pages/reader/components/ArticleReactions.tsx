@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ReactionType } from '@/core/api/types';
 import { reactionsApi } from '@/core/api/reactionsApi';
 import { useAuth } from '@/core/auth/AuthContext';
-import { reactionOptions } from '@/core/api/reactionOptions';
+import { reactionOptions, sortedReactionOptions } from '@/core/api/reactionOptions';
 
 export function ArticleReactions({ articleId, isPublished = true }: { articleId: number; isPublished?: boolean }) {
   const { user, isAuthenticated } = useAuth();
@@ -12,6 +12,7 @@ export function ArticleReactions({ articleId, isPublished = true }: { articleId:
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const storageKey = `editorial_reaction_${user?.accountId}_${articleId}`;
+  const sortedOptions = useMemo(() => sortedReactionOptions(counts), [counts]);
   useEffect(() => {
     let active = true;
     let saved: ReactionType | null = null;
@@ -39,7 +40,7 @@ export function ArticleReactions({ articleId, isPublished = true }: { articleId:
         <p className="text-sm text-secondary">Реакции доступны после публикации статьи.</p>
       ) : loading ? <p className="text-sm text-secondary">Загрузка реакций…</p> : (
         <div className="flex flex-wrap items-center gap-2">
-          {reactionOptions.map(item => (
+          {sortedOptions.map(item => (
             <button
               key={item.type}
               type="button"

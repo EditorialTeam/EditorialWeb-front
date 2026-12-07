@@ -7,16 +7,18 @@ import { profileStorage } from '@/core/profile/profileStorage';
 import { articleStatusLabels } from '@/core/api/articlePermissions';
 import { Avatar } from '@/components/media/Avatar';
 import { ArticleCover } from '@/components/media/ArticleCover';
-import { Bookmark } from 'lucide-react';
+import type { PopularityMetric } from '@/core/api/articlePopularity';
+import { Bookmark, Smile, MessageCircle } from 'lucide-react';
 
 export interface ArticleCardProps {
   article: ArticleResponse;
   variant?: 'card' | 'lead' | 'feed';
   canEdit?: boolean;
   onDelete?: (id: number) => void;
+  activity?: { metric: PopularityMetric; count: number };
 }
 
-export function ArticleCard({ article, variant = 'card' }: ArticleCardProps) {
+export function ArticleCard({ article, variant = 'card', activity }: ArticleCardProps) {
   const [saved, setSaved] = useState(() => profileStorage.isBookmarked(article.id));
   const [failedCover, setFailedCover] = useState<string | null>(null);
 
@@ -79,6 +81,7 @@ export function ArticleCard({ article, variant = 'card' }: ArticleCardProps) {
             {dateLabel && timestamp !== null && <time dateTime={new Date(timestamp).toISOString()}>{dateLabel}</time>}
             {article.status && article.status !== 'PUBLISHED' && <span>{articleStatusLabels[article.status]}</span>}
             <span>{calculateReadingTime(article.content).text}</span>
+            {activity && <span className="publication__activity" aria-label={`${activity.metric === 'reactions' ? 'Реакций' : 'Обсуждений'}: ${activity.count}`} title={activity.metric === 'reactions' ? 'Всего реакций' : 'Начатые обсуждения'}>{activity.metric === 'reactions' ? <Smile className="w-3.5 h-3.5" /> : <MessageCircle className="w-3.5 h-3.5" />}<span className="tabular-nums">{activity.count}</span></span>}
           </div>
           <button
             type="button"
