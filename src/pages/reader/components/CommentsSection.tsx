@@ -27,6 +27,7 @@ export function CommentsSection({ articleId, articleAuthorId, isPublished }: Com
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
   const requestId = useRef(0);
 
   const loadComments = useCallback(async (force = false) => {
@@ -40,6 +41,7 @@ export function CommentsSection({ articleId, articleAuthorId, isPublished }: Com
       setPage(data.number);
       setTotalPages(data.totalPages);
       setTotalElements(data.totalElements);
+      if (force) setRevision(value => value + 1);
     } catch (err) {
       if (current === requestId.current) setError((err as Error).message);
     } finally {
@@ -105,7 +107,7 @@ export function CommentsSection({ articleId, articleAuthorId, isPublished }: Com
           : !comments.length && !error ? <p className="py-6 text-sm text-secondary">Комментариев пока нет.</p>
             : (
               <>
-                {comments.map(comment => <CommentItem key={comment.id} comment={comment} articleId={articleId} articleAuthorId={articleAuthorId} isPublished={isPublished} onRefresh={() => void loadComments(true)} />)}
+                {comments.map(comment => <CommentItem key={comment.id} comment={comment} articleId={articleId} articleAuthorId={articleAuthorId} isPublished={isPublished} refreshVersion={revision} onRefresh={() => void loadComments(true)} />)}
                 {hasMore && (
                   <div className="pt-4">
                     <Button variant="outline" size="sm" isLoading={loadingMore} onClick={() => void loadMore()}>

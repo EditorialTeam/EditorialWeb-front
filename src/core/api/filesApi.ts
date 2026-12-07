@@ -1,5 +1,6 @@
 import { apiCache, CacheLoadOptions } from './apiCache';
 import { request } from './client';
+import { notifyUserProfileUpdated } from '../profile/profileEvents';
 
 export interface ArticleImage { id: number; objectKey: string }
 export interface UploadResult { objectKey: string }
@@ -21,7 +22,9 @@ export const filesApi = {
   uploadAvatar: async (file: File) => {
     const res = await uploaded(request<UploadResult>('/api/users/me/avatar', { method: 'POST', body: imageBody(file) }));
     apiCache.invalidate('user:me');
+    apiCache.invalidate('user:public:');
     apiCache.invalidate('articles:');
+    notifyUserProfileUpdated();
     return res;
   },
   list: (articleId: number, options?: CacheLoadOptions<ArticleImage[]>) =>

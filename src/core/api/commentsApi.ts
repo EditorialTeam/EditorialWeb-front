@@ -19,6 +19,15 @@ export const commentsApi = {
   getAllReplies: (articleId: number, parentId: number): Promise<CommentResponse[]> =>
     collectPages((page) => commentsApi.getReplies(articleId, parentId, page, 100)),
 
+  async getReplyCount(articleId: number, parentId: number, options?: CacheLoadOptions<number>): Promise<number> {
+    const { onUpdate, ...cacheOptions } = options ?? {};
+    const page = await commentsApi.getReplies(articleId, parentId, 0, 1, {
+      ...cacheOptions,
+      onUpdate: onUpdate ? data => onUpdate(data.totalElements) : undefined,
+    });
+    return page.totalElements;
+  },
+
   getRootComments(
     articleId: number,
     page = 0,

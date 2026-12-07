@@ -1,5 +1,8 @@
 import { FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { Avatar } from '@/components/media/Avatar';
+import { useAuth } from '@/core/auth/AuthContext';
+import { useUserProfile } from '@/core/profile/useUserProfile';
 
 interface Props {
   label: string;
@@ -10,6 +13,8 @@ interface Props {
 }
 
 export function CommentComposer({ label, submitLabel, onSubmit, onCancel, focusOnMount = false }: Props) {
+  const { user } = useAuth();
+  const profile = useUserProfile(user?.accountId, true);
   const id = useId();
   const textarea = useRef<HTMLTextAreaElement>(null);
   const submitting = useRef(false);
@@ -41,7 +46,10 @@ export function CommentComposer({ label, submitLabel, onSubmit, onCancel, focusO
 
   return (
     <form onSubmit={submit} className="comment-composer">
-      <label htmlFor={id} className="text-sm font-medium">{label}</label>
+      <div className="flex items-center gap-3">
+        {user && <Avatar objectKey={profile?.avatarObjectKey} name={profile?.displayName || profile?.username || user.username || 'Вы'} className="w-8 h-8 text-xs" />}
+        <label htmlFor={id} className="text-sm font-medium">{label}</label>
+      </div>
       <textarea
         ref={textarea}
         id={id}

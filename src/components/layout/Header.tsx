@@ -3,10 +3,13 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/core/auth/AuthContext';
 import { Button } from '@/components/ui/Button';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
+import { Avatar } from '@/components/media/Avatar';
+import { useUserProfile } from '@/core/profile/useUserProfile';
 import { ChevronDown, LogOut, Menu, PenLine, UserRound, X } from 'lucide-react';
 
 export function Header() {
   const { user, isAuthenticated, canWrite, canModerate, logout } = useAuth();
+  const profile = useUserProfile(user?.accountId, true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -55,6 +58,7 @@ export function Header() {
   };
 
   const displayUsername = user?.username || user?.email || 'Аккаунт';
+  const avatarName = profile?.displayName || profile?.username || displayUsername;
 
   return (
     <header className="appbar">
@@ -67,7 +71,7 @@ export function Header() {
           {isAuthenticated && user ? (
             <div ref={account} className="appbar__account" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setAccountOpen(false); }}>
               <button ref={accountButton} type="button" className={`appbar__account-button${accountOpen ? ' appbar__account-button--open' : ''}`} aria-expanded={accountOpen} aria-controls={accountId} aria-label="Меню аккаунта" onClick={() => { setAccountOpen(value => !value); setMobileOpen(false); }}>
-                <span className="appbar__initial" aria-hidden="true">{displayUsername !== 'Аккаунт' ? displayUsername.slice(0, 1).toUpperCase() : <UserRound className="w-4 h-4" />}</span>
+                <Avatar objectKey={profile?.avatarObjectKey} name={avatarName} className="appbar__avatar" />
                 <span className="appbar__username">{displayUsername}</span>
                 <ChevronDown className={`w-3.5 h-3.5 text-secondary transition-transform ${accountOpen ? 'rotate-180' : ''}`} />
               </button>
