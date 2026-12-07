@@ -31,7 +31,7 @@ export function ArticleCard({ article, variant = 'card', activity }: ArticleCard
 
   const author = article.authorDisplayName || `Автор №${article.authorAccountId}`;
   const timestamp = articleTimestamp(article);
-  const dateLabel = articleDateLabel(article);
+  const dateLabel = articleDateLabel(article, { includeTime: true });
   const hasCover = Boolean(article.coverObjectKey && article.coverObjectKey !== failedCover);
   const excerpt = article.content
     .replace(/!\[[^\]]*\]\([^)]+\)/g, '')

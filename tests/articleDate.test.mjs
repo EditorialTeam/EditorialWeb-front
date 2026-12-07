@@ -15,3 +15,16 @@ test('uses valid creation date for drafts and never invents missing dates', () =
   assert.equal(articleTimestamp({}), null);
   assert.equal(articleDateLabel({ publishedAt: 'invalid' }), null);
 });
+
+test('feed publication time includes hours and minutes without seconds, using publishedAt', () => {
+  const article = { publishedAt: '2026-12-07T10:42:59Z', createdAt: '2026-01-01T01:02:03Z' };
+  const expectedTime = new Date(article.publishedAt).toLocaleTimeString('ru-RU', {
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  });
+  const label = articleDateLabel(article, { includeTime: true });
+  assert.match(label, /7 декабря 2026/);
+  assert.ok(label.endsWith(expectedTime));
+  assert.doesNotMatch(label, /\d{2}:\d{2}:\d{2}/);
+  assert.doesNotMatch(articleDateLabel(article), /\d{2}:\d{2}/);
+  assert.equal(articleDateLabel({}, { includeTime: true }), null);
+});

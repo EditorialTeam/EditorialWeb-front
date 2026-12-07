@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 
 export const AuthorPanelPage: React.FC = () => {
-  const { user, canWrite } = useAuth();
+  const { canWrite } = useAuth();
   const navigate = useNavigate();
 
   const [articles, setArticles] = useState<ArticleResponse[]>([]);
@@ -117,7 +117,6 @@ export const AuthorPanelPage: React.FC = () => {
             <span className="text-xs uppercase font-bold tracking-wider text-secondary">
               Личный кабинет автора
             </span>
-            <Badge variant="role">{user?.role}</Badge>
           </div>
           <h1 className="text-3xl font-bold text-on-surface tracking-tight">
             Авторская панель

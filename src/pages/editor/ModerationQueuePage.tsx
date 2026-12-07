@@ -100,9 +100,6 @@ export const ModerationQueuePage: React.FC = () => {
             <span className="text-xs uppercase font-bold tracking-wider text-secondary">
               Редакционный цикл
             </span>
-            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/10 text-amber-700 dark:text-amber-300">
-              Очередь: {articles.length}
-            </span>
           </div>
           <h1 className="text-3xl font-bold text-on-surface tracking-tight">
             Редакторская панель

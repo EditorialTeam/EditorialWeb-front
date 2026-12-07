@@ -9,10 +9,11 @@ export function articleTimestamp(article: ArticleResponse): number | null {
   return null;
 }
 
-export function articleDateLabel(article: ArticleResponse): string | null {
+export function articleDateLabel(article: ArticleResponse, { includeTime = false }: { includeTime?: boolean } = {}): string | null {
   const timestamp = articleTimestamp(article);
   if (timestamp === null) return null;
-  return new Date(timestamp).toLocaleDateString('ru-RU', {
+  return new Date(timestamp).toLocaleString('ru-RU', {
     day: 'numeric', month: 'long', year: 'numeric',
+    ...(includeTime ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const : {}),
   });
 }
