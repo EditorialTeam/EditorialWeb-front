@@ -63,7 +63,7 @@ export const Select: React.FC<SelectProps> = ({
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         className={cn(
-          'w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm rounded-xl border border-outline/70 bg-surface text-on-surface hover:border-outline hover:bg-surface-container/30 transition-colors focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary',
+          'w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm rounded-md border border-outline-variant bg-surface text-on-surface hover:border-outline hover:bg-surface-container/30 transition-colors focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary',
           isOpen && 'border-primary ring-1 ring-primary'
         )}
       >
@@ -88,7 +88,7 @@ export const Select: React.FC<SelectProps> = ({
 
       {/* Popover Dropdown */}
       {isOpen && (
-        <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-surface rounded-xl border border-outline-variant shadow-lg py-1 max-h-60 overflow-y-auto animate-in fade-in zoom-in-95 duration-100">
+        <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-surface rounded-md border border-outline-variant shadow-lg py-1 max-h-60 overflow-y-auto animate-in fade-in zoom-in-95 duration-100">
           {options.map((option) => {
             const isSelected = option.value === value;
             return (

@@ -139,6 +139,9 @@ export const CatalogPage: React.FC = () => {
     setCurrentPage((page) => Math.min(page, totalPages));
   }, [totalPages]);
 
+  const showLead = scope === 'published' && currentPage === 1 && sortBy === 'newest'
+    && !searchQuery.trim() && selectedAuthor === 'all';
+
   return (
     <div className="space-y-8 animate-in fade-in duration-200">
       {/* Publication masthead and filters */}
@@ -183,16 +186,16 @@ export const CatalogPage: React.FC = () => {
         </div>
 
         {/* Search & Custom Select Toolbar */}
-        <div className="mt-4 grid grid-cols-1 sm:grid-cols-12 gap-3">
+        <div className="feed-toolbar">
           {/* Search Bar */}
-          <div className="relative sm:col-span-6 lg:col-span-6">
+          <div className="feed-search">
             <Search className="w-4 h-4 text-on-surface-variant/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               aria-label="Поиск статей" placeholder="Поиск статей"
-              className="w-full pl-10 pr-9 py-2.5 text-sm rounded-xl border border-outline/70 bg-surface text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
+              className="feed-search__input"
             />
             {searchQuery && (
               <button
@@ -206,7 +209,7 @@ export const CatalogPage: React.FC = () => {
           </div>
 
           {/* Styled Author Select */}
-          <div className="sm:col-span-3 lg:col-span-3">
+          <div className="min-w-0">
             <Select
               value={selectedAuthor}
               onChange={setSelectedAuthor}
@@ -216,7 +219,7 @@ export const CatalogPage: React.FC = () => {
           </div>
 
           {/* Styled Sort Select */}
-          <div className="sm:col-span-3 lg:col-span-3">
+          <div className="min-w-0">
             <Select
               value={sortBy}
               onChange={(val) => setSortBy(val as any)}
@@ -228,7 +231,7 @@ export const CatalogPage: React.FC = () => {
 
         {/* Selected Author Quick View Bar */}
         {selectedAuthor !== 'all' && (
-          <div className="mt-3.5 flex items-center justify-between p-3 bg-surface-container-low border border-outline-variant rounded-xl text-xs">
+          <div className="feed-author-filter">
             <div className="flex items-center gap-2">
               <UserIcon className="w-4 h-4 text-primary" />
               <span className="text-secondary">Публикации автора:</span>
@@ -247,7 +250,7 @@ export const CatalogPage: React.FC = () => {
               <button
                 onClick={() => setSelectedAuthor('all')}
                 className="text-secondary hover:text-error transition-colors p-0.5 rounded"
-                title="Сбросить фильтр"
+                aria-label="Сбросить фильтр автора"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -258,8 +261,8 @@ export const CatalogPage: React.FC = () => {
 
       {/* Main Content Area */}
       {isLoading || authLoading ? (
-        <div aria-busy="true" aria-label="Загрузка публикаций" className="divide-y divide-outline-variant">
-          {[1, 2, 3].map(i => <div key={i} className="py-7 animate-pulse space-y-3"><div className="h-3 bg-surface-container w-32" /><div className="h-7 bg-surface-container w-3/4" /><div className="h-4 bg-surface-container w-1/2" /></div>)}
+        <div aria-busy="true" aria-label="Загрузка публикаций" className="publication-feed">
+          {[1, 2, 3, 4, 5, 6].map(i => <div key={i} className="publication-skeleton animate-pulse space-y-3"><div className="publication-skeleton__cover" /><div className="h-3 bg-surface-container w-32 max-w-full" /><div className="h-6 bg-surface-container w-full" /><div className="h-4 bg-surface-container w-1/2" /></div>)}
         </div>
       ) : error ? (
         <div className="bg-surface border border-error/30 rounded-xl p-8 text-center max-w-md mx-auto my-12">
@@ -297,14 +300,14 @@ export const CatalogPage: React.FC = () => {
         <>
           <div className="feed-summary">
             <span>{searchQuery || selectedAuthor !== 'all' ? 'Результаты поиска' : scope === 'published' ? 'Публикации' : 'Статьи'}</span>
-            <span>{filteredArticles.length}</span>
+            <span role="status" aria-live="polite" aria-label={`Найдено статей: ${filteredArticles.length}`}>{filteredArticles.length}</span>
           </div>
-          <div className="publication-feed" aria-label="Лента публикаций">
+          <div className={`publication-feed${showLead && paginatedArticles.length >= 3 ? ' publication-feed--mosaic' : ''}`} aria-label="Лента публикаций">
             {paginatedArticles.map((article, index) => (
               <ArticleCard
                 key={article.id}
                 article={article}
-                variant={scope === 'published' && currentPage === 1 && sortBy === 'newest' && !searchQuery.trim() && selectedAuthor === 'all' && index === 0 ? 'lead' : 'feed'}
+                variant={showLead && index === 0 ? 'lead' : 'feed'}
               />
             ))}
           </div>

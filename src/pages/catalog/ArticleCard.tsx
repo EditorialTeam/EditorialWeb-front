@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ArticleResponse } from '@/core/api/types';
 import { calculateReadingTime } from '@/core/utils/readingTime';
@@ -38,6 +38,17 @@ export function ArticleCard({ article, variant = 'card' }: ArticleCardProps) {
     .replace(/\s+/g, ' ')
     .trim();
 
+  const toggleBookmark = (event: MouseEvent<HTMLButtonElement>) => {
+    const next = profileStorage.toggleBookmark(article.id, article.title);
+    setSaved(next);
+    if (next !== saved && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      event.currentTarget.animate?.(
+        [{ transform: 'scale(0.86)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }],
+        { duration: 230, easing: 'ease-out' },
+      );
+    }
+  };
+
   return (
     <article className={`publication publication--${variant}${hasCover ? ' publication--with-cover' : ''}`}>
       {hasCover && (
@@ -52,26 +63,29 @@ export function ArticleCard({ article, variant = 'card' }: ArticleCardProps) {
         </Link>
       )}
       <div className="publication__body">
-        <div className="publication__meta">
-          {dateLabel && timestamp !== null && <time dateTime={new Date(timestamp).toISOString()}>{dateLabel}</time>}
-          {article.status && article.status !== 'PUBLISHED' && <span>{articleStatusLabels[article.status]}</span>}
-          <span>{calculateReadingTime(article.content).text}</span>
+        <div className="flex items-center gap-1 min-w-0">
+          <Link to={`/user/${article.authorAccountId}`} className="publication__author">
+            <Avatar objectKey={article.authorAvatarObjectKey} name={author} className="w-5 h-5 shrink-0" />
+            <span>{author}</span>
+          </Link>
+          <span className="publication__author-divider" aria-hidden="true">/</span>
         </div>
         <h2 className="publication__title">
           <Link to={`/article/${article.id}`}>{article.title}</Link>
         </h2>
         {excerpt && <p className="publication__excerpt">{excerpt.slice(0, 240)}{excerpt.length > 240 ? '…' : ''}</p>}
         <div className="publication__footer">
-          <Link to={`/user/${article.authorAccountId}`} className="publication__author">
-            <Avatar objectKey={article.authorAvatarObjectKey} name={author} className="w-6 h-6" />
-            <span>{author}</span>
-          </Link>
+          <div className="publication__meta">
+            {dateLabel && timestamp !== null && <time dateTime={new Date(timestamp).toISOString()}>{dateLabel}</time>}
+            {article.status && article.status !== 'PUBLISHED' && <span>{articleStatusLabels[article.status]}</span>}
+            <span>{calculateReadingTime(article.content).text}</span>
+          </div>
           <button
             type="button"
             aria-label={saved ? 'Удалить закладку' : 'Сохранить в закладки'}
             aria-pressed={saved}
             title={saved ? 'Удалить закладку' : 'Сохранить в закладки'}
-            onClick={() => setSaved(profileStorage.toggleBookmark(article.id, article.title))}
+            onClick={toggleBookmark}
             className="publication__bookmark"
           >
             <Bookmark className={`w-4 h-4 ${saved ? 'fill-current' : ''}`} />
