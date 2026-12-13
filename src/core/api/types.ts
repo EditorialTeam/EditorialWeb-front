@@ -212,3 +212,42 @@ export interface PatchAdminUserRequest {
   displayName?: string | null;
   profileDescription?: string | null;
 }
+
+// AI Predictions (article-service integration)
+export type PredictionStatus = 'READY' | 'STALE' | 'PENDING';
+export type EngagementLevel = 'LOW' | 'MEDIUM' | 'HIGH';
+export type EditorQueueSortBy = 'default' | 'risk' | 'engagement';
+
+export interface ArticlePredictionDto {
+  articleId: number;
+  status: PredictionStatus;
+  stale: boolean;
+  approvalProbability: number | null;
+  recommendedApproved: boolean | null;
+  predictedEngagementLevel: EngagementLevel | null;
+  predictedEngagementScore: number | null;
+  engagementProbabilities: Record<string, number>;
+  recommendations: string[];
+  modelName: string | null;
+  modelVersion: string | null;
+  calculatedAt: string | null;
+}
+
+export interface EditorPendingArticleResponse {
+  id: number;
+  title: string;
+  content: string;
+  authorAccountId: number;
+  status: ArticleStatus;
+  createdAt: string;
+  updatedAt: string | null;
+  coverObjectKey: string | null;
+  approvalProbability: number | null;
+  riskScore: number | null;
+  predictedEngagementLevel: EngagementLevel | null;
+  predictedEngagementScore: number | null;
+  predictionStatus: PredictionStatus;
+  stale: boolean;
+  modelVersion: string | null;
+  calculatedAt: string | null;
+}
