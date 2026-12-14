@@ -5,6 +5,7 @@ import { parseArticle, parseArticlePage } from './articleList';
 import {
   ArticleResponse,
   ArticleScope,
+  ArticleStatus,
   CreateArticleRequest,
   PageResponse,
   PatchArticleRequest,
@@ -53,6 +54,22 @@ export const articlesApi = {
     return apiCache.load(
       key,
       async () => parseArticlePage(await request<unknown>(buildArticlesQuery(scope, page, size, authorAccountId))),
+      { ttlMs: 30_000, staleWhileRevalidateMs: 120_000, ...options }
+    );
+  },
+
+  getAdminPage(
+    page = 0,
+    size = 20,
+    status?: ArticleStatus,
+    options?: CacheLoadOptions<PageResponse<ArticleResponse>>
+  ): Promise<PageResponse<ArticleResponse>> {
+    const params = new URLSearchParams({ page: String(page), size: String(size) });
+    if (status) params.set('status', status);
+    const key = `articles:page:admin:${status ?? 'ALL'}:${page}:${size}`;
+    return apiCache.load(
+      key,
+      async () => parseArticlePage(await request<unknown>(`/api/articles?${params}`)),
       { ttlMs: 30_000, staleWhileRevalidateMs: 120_000, ...options }
     );
   },

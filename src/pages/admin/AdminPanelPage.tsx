@@ -1,6 +1,6 @@
 import { collectPages } from '@/core/api/pagination';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/core/auth/AuthContext';
 import { adminApi } from '@/core/api/adminApi';
 import {
@@ -23,6 +23,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Input } from '@/components/ui/Input';
 import { Select, SelectOption } from '@/components/ui/Select';
 import { Pagination } from '@/components/ui/Pagination';
+import { AdminPredictionsTab } from './predictions/AdminPredictionsTab';
 import {
   Users,
   UserCheck,
@@ -34,6 +35,7 @@ import {
   Ban,
   X,
   Filter,
+  Sparkles,
 } from 'lucide-react';
 
 const ADMIN_PAGE_SIZE = 20;
@@ -73,19 +75,38 @@ const STATUS_BADGE: Record<AccountStatus, { label: string; className: string }> 
   },
 };
 
+type AdminTab = 'accounts' | 'profiles' | 'predictions';
+
+function parseAdminTab(value: string | null): AdminTab {
+  if (value === 'profiles' || value === 'predictions') return value;
+  return 'accounts';
+}
+
 export const AdminPanelPage: React.FC = () => {
   const { user, syncSession } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [activeTab, setActiveTab] = useState<'accounts' | 'profiles'>('accounts');
+  const activeTab = parseAdminTab(searchParams.get('tab'));
+  const setActiveTab = useCallback(
+    (tab: AdminTab) => {
+      const next = new URLSearchParams(searchParams);
+      if (tab === 'accounts') next.delete('tab');
+      else next.set('tab', tab);
+      setSearchParams(next, { replace: true });
+    },
+    [searchParams, setSearchParams]
+  );
+  const [predictionsRefreshKey, setPredictionsRefreshKey] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<AdminRoleFilter>('ALL');
   const [statusFilter, setStatusFilter] = useState<AdminStatusFilter>('ALL');
 
   const isFiltering =
-    searchQuery.trim().length > 0 ||
-    roleFilter !== 'ALL' ||
-    (activeTab === 'accounts' && statusFilter !== 'ALL');
+    activeTab !== 'predictions' &&
+    (searchQuery.trim().length > 0 ||
+      roleFilter !== 'ALL' ||
+      (activeTab === 'accounts' && statusFilter !== 'ALL'));
 
   // Accounts state
   const [accounts, setAccounts] = useState<AdminAccountResponse[]>([]);
@@ -281,6 +302,20 @@ export const AdminPanelPage: React.FC = () => {
 
   const roleByAccountId = useMemo(() => buildAccountRoleMap(accounts), [accounts]);
 
+  const profileMap = useMemo(() => {
+    const map = new Map<number, { displayName?: string | null; username?: string | null }>();
+    for (const acc of accounts) {
+      map.set(acc.accountId, { username: acc.username });
+    }
+    for (const prof of profiles) {
+      map.set(prof.accountId, {
+        displayName: prof.displayName,
+        username: prof.username || map.get(prof.accountId)?.username,
+      });
+    }
+    return map;
+  }, [accounts, profiles]);
+
   const filteredAccounts = useMemo(
     () => filterAdminAccounts(accounts, searchQuery, roleFilter, statusFilter),
     [accounts, searchQuery, roleFilter, statusFilter]
@@ -327,6 +362,9 @@ export const AdminPanelPage: React.FC = () => {
               setError(null);
               void loadAccounts(true);
               void loadProfiles(true);
+              if (activeTab === 'predictions') {
+                setPredictionsRefreshKey((k) => k + 1);
+              }
             }}
           >
             <RefreshCw className="w-3.5 h-3.5 mr-1" />
@@ -363,6 +401,18 @@ export const AdminPanelPage: React.FC = () => {
               <UserCheck className="w-4 h-4" />
               <span>Профили пользователей ({profilesTotal})</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('predictions')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                activeTab === 'predictions'
+                  ? 'bg-surface text-on-surface'
+                  : 'text-secondary hover:text-on-surface'
+              }`}
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>Прогнозы ИИ</span>
+            </button>
           </div>
 
           {isFiltering && (
@@ -383,54 +433,56 @@ export const AdminPanelPage: React.FC = () => {
         </div>
 
         {/* Search & Filters Toolbar */}
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-          <div className={`relative ${activeTab === 'accounts' ? 'sm:col-span-6' : 'sm:col-span-8'}`}>
-            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-secondary" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              aria-label="Поиск пользователей"
-              placeholder={
-                activeTab === 'accounts'
-                  ? 'Поиск по @username, email, роли или ID...'
-                  : 'Поиск по @username, имени, описанию или ID...'
-              }
-              className="w-full h-10 pl-10 pr-9 text-sm rounded-xl border border-outline/70 bg-surface text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Очистить поиск"
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-secondary hover:text-on-surface"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
+        {activeTab !== 'predictions' && (
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div className={`relative ${activeTab === 'accounts' ? 'sm:col-span-6' : 'sm:col-span-8'}`}>
+              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-secondary" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Поиск пользователей"
+                placeholder={
+                  activeTab === 'accounts'
+                    ? 'Поиск по @username, email, роли или ID...'
+                    : 'Поиск по @username, имени, описанию или ID...'
+                }
+                className="w-full h-10 pl-10 pr-9 text-sm rounded-xl border border-outline/70 bg-surface text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Очистить поиск"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-secondary hover:text-on-surface"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
 
-          <div className={activeTab === 'accounts' ? 'sm:col-span-3' : 'sm:col-span-4'}>
-            <Select
-              value={roleFilter}
-              onChange={(val) => setRoleFilter(val as AdminRoleFilter)}
-              options={ROLE_FILTER_OPTIONS}
-              icon={<Filter className="w-3.5 h-3.5" />}
-              placeholder="Все роли"
-            />
-          </div>
-
-          {activeTab === 'accounts' && (
-            <div className="sm:col-span-3">
+            <div className={activeTab === 'accounts' ? 'sm:col-span-3' : 'sm:col-span-4'}>
               <Select
-                value={statusFilter}
-                onChange={(val) => setStatusFilter(val as AdminStatusFilter)}
-                options={STATUS_FILTER_OPTIONS}
-                placeholder="Все статусы"
+                value={roleFilter}
+                onChange={(val) => setRoleFilter(val as AdminRoleFilter)}
+                options={ROLE_FILTER_OPTIONS}
+                icon={<Filter className="w-3.5 h-3.5" />}
+                placeholder="Все роли"
               />
             </div>
-          )}
-        </div>
+
+            {activeTab === 'accounts' && (
+              <div className="sm:col-span-3">
+                <Select
+                  value={statusFilter}
+                  onChange={(val) => setStatusFilter(val as AdminStatusFilter)}
+                  options={STATUS_FILTER_OPTIONS}
+                  placeholder="Все статусы"
+                />
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {notice && (
@@ -669,6 +721,14 @@ export const AdminPanelPage: React.FC = () => {
             />
           )}
         </div>
+      )}
+
+      {/* Tab 3: AI Predictions */}
+      {activeTab === 'predictions' && (
+        <AdminPredictionsTab
+          profileMap={profileMap}
+          refreshKey={predictionsRefreshKey}
+        />
       )}
 
       {/* Edit Account Modal */}
