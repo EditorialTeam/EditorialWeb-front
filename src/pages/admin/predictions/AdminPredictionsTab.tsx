@@ -42,15 +42,11 @@ export const AdminPredictionsTab: React.FC<AdminPredictionsTabProps> = ({
     <div className="space-y-4">
       {/* Sub-mode switch + info note */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 bg-surface-container p-1 rounded-xl w-fit">
+        <div className="section-tabs">
           <button
             type="button"
             onClick={() => setMode('queue')}
-            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-              mode === 'queue'
-                ? 'bg-surface text-on-surface'
-                : 'text-secondary hover:text-on-surface'
-            }`}
+            aria-pressed={mode === 'queue'}
           >
             <ListChecks className="w-3.5 h-3.5" />
             <span>Очередь модерации</span>
@@ -58,11 +54,7 @@ export const AdminPredictionsTab: React.FC<AdminPredictionsTabProps> = ({
           <button
             type="button"
             onClick={() => setMode('all')}
-            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-              mode === 'all'
-                ? 'bg-surface text-on-surface'
-                : 'text-secondary hover:text-on-surface'
-            }`}
+            aria-pressed={mode === 'all'}
           >
             <Layers className="w-3.5 h-3.5" />
             <span>Все статьи платформы</span>

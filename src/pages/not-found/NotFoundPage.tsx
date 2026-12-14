@@ -7,7 +7,7 @@ export const NotFoundPage: React.FC = () => {
   return (
     <div className="max-w-md mx-auto my-16 text-center space-y-4">
       <div className="font-mono text-6xl font-bold text-primary">404</div>
-      <h1 className="text-xl font-bold text-on-surface">Страница не найдена</h1>
+      <h1 className="page-title break-words">Страница не найдена</h1>
       <p className="text-sm text-secondary leading-relaxed">
         Запрошенная страница не существует или была перемещена по другому адресу.
       </p>

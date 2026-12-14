@@ -103,7 +103,7 @@ export function UserProfilePage() {
           <div className="flex items-center gap-4">
             <Avatar objectKey={profile.avatarObjectKey} name={name} className="w-16 h-16" />
             <div className="min-w-0 space-y-1">
-              <h1 className="text-2xl font-bold break-words">{name}</h1>
+              <h1 className="page-title break-words">{name}</h1>
               {profile.username && <p className="text-sm text-secondary break-words">@{profile.username}</p>}
               {createdAt && Number.isFinite(createdAt.getTime()) && (
                 <p className="text-xs text-secondary">
@@ -115,7 +115,7 @@ export function UserProfilePage() {
           {profile.profileDescription && <p className="text-sm whitespace-pre-wrap break-words">{profile.profileDescription}</p>}
         </div>
       )}
-      <h2 className="text-lg font-semibold">
+      <h2 className="section-title">
         Опубликованные статьи{!loading && !error ? ` (${totalElements})` : ''}
       </h2>
       {loading ? (

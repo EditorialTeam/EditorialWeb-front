@@ -194,7 +194,7 @@ export const ArticleEditorPage: React.FC = () => {
   return (
     <div className="max-w-4xl mx-auto pb-16 animate-in fade-in duration-200">
       {/* Top Header */}
-      <div className="flex items-center justify-between pb-6 border-b border-outline-variant mb-6">
+      <div className="flex flex-wrap gap-4 items-center justify-between pb-6 border-b border-outline-variant mb-6">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -204,21 +204,17 @@ export const ArticleEditorPage: React.FC = () => {
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <h1 className="text-xl sm:text-2xl font-bold text-on-surface tracking-tight">
+          <h1 className="page-title">
             {isEditMode ? 'Редактирование публикации' : 'Новая публикация'}
           </h1>
         </div>
 
         {/* Tab switchers: Write vs Preview */}
-        <div className="flex items-center bg-surface-container rounded-xl p-1">
+        <div className="section-tabs">
           <button
             type="button"
             onClick={() => setActiveTab('write')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-              activeTab === 'write'
-                ? 'bg-surface text-on-surface'
-                : 'text-secondary hover:text-on-surface'
-            }`}
+            aria-pressed={activeTab === 'write'}
           >
             <Edit3 className="w-3.5 h-3.5" />
             Редактор
@@ -226,11 +222,7 @@ export const ArticleEditorPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveTab('preview')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-              activeTab === 'preview'
-                ? 'bg-surface text-on-surface'
-                : 'text-secondary hover:text-on-surface'
-            }`}
+            aria-pressed={activeTab === 'preview'}
           >
             <Eye className="w-3.5 h-3.5" />
             Предпросмотр
@@ -269,7 +261,7 @@ export const ArticleEditorPage: React.FC = () => {
             placeholder="Введите выразительный заголовок..."
             required
             maxLength={200}
-            className="w-full px-4 py-3 text-lg font-bold rounded-xl border border-outline/70 bg-surface text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
+            className="w-full py-3 section-title border-b border-outline bg-transparent text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-colors"
           />
         </div>
 
@@ -350,8 +342,8 @@ export const ArticleEditorPage: React.FC = () => {
           </div>
         ) : (
           /* Live Markdown Preview */
-          <div className="bg-surface border border-outline/70 rounded-xl p-6 sm:p-8 min-h-[400px]">
-            <h2 className="text-2xl sm:text-3xl font-bold text-on-surface tracking-tight pb-4 border-b border-outline-variant mb-6">
+          <div className="max-w-[720px] mx-auto min-h-[400px]">
+            <h2 className="reader-title pb-4 border-b border-outline-variant mb-6">
               {title || 'Заголовок публикации (предпросмотр)'}
             </h2>
             {content.trim() ? (

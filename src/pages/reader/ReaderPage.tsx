@@ -19,7 +19,6 @@ import {
   PenSquare,
   Trash2,
   Clock,
-  User as UserIcon,
   RefreshCw,
   Share2,
   Check,
@@ -216,7 +215,7 @@ export const ReaderPage: React.FC = () => {
               А−
             </button>
             <span className="px-1 text-[11px] font-mono select-none">
-              {18 + fontSizeOffset}px
+              {19 + fontSizeOffset}px
             </span>
             <button
               onClick={() => setFontSizeOffset((v) => Math.min(4, v + 1))}
@@ -281,11 +280,9 @@ export const ReaderPage: React.FC = () => {
         </div>}
         {/* Publication Meta Header */}
         <div className="pb-8 border-b border-outline-variant space-y-4">
-          <div className="flex items-center gap-2">
-            {article.status && <Badge variant="outline">{articleStatusLabels[article.status]}</Badge>}
-          </div>
+          {article.status && article.status !== 'PUBLISHED' && <Badge variant="outline">{articleStatusLabels[article.status]}</Badge>}
 
-          <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-bold text-on-surface tracking-tight leading-[1.2]">
+          <h1 className="reader-title">
             {article.title}
           </h1>
 
@@ -319,7 +316,7 @@ export const ReaderPage: React.FC = () => {
         {/* Article Body with Markdown Rendering */}
         <div
           className="markdown-body pt-8"
-          style={{ fontSize: `${18 + fontSizeOffset}px` }}
+          style={{ fontSize: `${19 + fontSizeOffset}px` }}
         >
           <ReactMarkdown remarkPlugins={[remarkGfm]}>
             {article.content}
@@ -339,10 +336,6 @@ export const ReaderPage: React.FC = () => {
 
         {/* Footer info strip */}
         <div className="mt-16 pt-8 border-t border-outline-variant flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-secondary">
-          <div className="flex items-center gap-2">
-            <UserIcon className="w-4 h-4 text-secondary" />
-            <span>{article.status === 'PUBLISHED' ? 'Опубликовано' : 'Материал ещё не опубликован'}</span>
-          </div>
           <Link to="/" className="text-primary hover:underline font-semibold">
             ← Вернуться ко всем статьям
           </Link>

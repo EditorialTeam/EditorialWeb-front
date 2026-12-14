@@ -16,15 +16,15 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     const variants = {
       primary: 'bg-primary text-on-primary hover:bg-primary-hover',
       secondary: 'bg-surface-container text-on-surface hover:bg-surface-container-high',
-      outline: 'bg-surface border border-outline/70 text-on-surface hover:bg-surface-container/60 hover:border-outline',
+      outline: 'bg-transparent border border-outline/70 text-on-surface hover:bg-surface-container/60 hover:border-outline',
       ghost: 'bg-transparent text-secondary hover:text-on-surface hover:bg-surface-container/50',
       danger: 'bg-error text-on-primary hover:bg-error/90',
     };
 
     const sizes = {
-      sm: 'h-8 px-3 text-xs rounded-md gap-1.5',
-      md: 'h-9 sm:h-10 px-4 py-2 text-sm rounded-md gap-2',
-      lg: 'h-11 px-5 text-base rounded-md gap-2.5',
+      sm: 'h-9 px-3 text-[13px] rounded gap-1.5',
+      md: 'h-9 sm:h-10 px-4 py-2 text-sm rounded gap-2',
+      lg: 'h-11 px-5 text-base rounded gap-2.5',
     };
 
     return (

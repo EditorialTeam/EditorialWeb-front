@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArticleResponse } from '@/core/api/types';
 import { calculateReadingTime } from '@/core/utils/readingTime';
@@ -40,15 +40,9 @@ export function ArticleCard({ article, variant = 'card', activity }: ArticleCard
     .replace(/\s+/g, ' ')
     .trim();
 
-  const toggleBookmark = (event: MouseEvent<HTMLButtonElement>) => {
+  const toggleBookmark = () => {
     const next = profileStorage.toggleBookmark(article.id, article.title);
     setSaved(next);
-    if (next !== saved && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      event.currentTarget.animate?.(
-        [{ transform: 'scale(0.86)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }],
-        { duration: 230, easing: 'ease-out' },
-      );
-    }
   };
 
   return (
@@ -70,7 +64,6 @@ export function ArticleCard({ article, variant = 'card', activity }: ArticleCard
             <Avatar objectKey={article.authorAvatarObjectKey} name={author} className="w-5 h-5 shrink-0" />
             <span>{author}</span>
           </Link>
-          <span className="publication__author-divider" aria-hidden="true">/</span>
         </div>
         <h2 className="publication__title">
           <Link to={`/article/${article.id}`}>{article.title}</Link>

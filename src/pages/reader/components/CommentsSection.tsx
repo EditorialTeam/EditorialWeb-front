@@ -93,7 +93,7 @@ export function CommentsSection({ articleId, articleAuthorId, isPublished }: Com
   return (
     <section className="mt-12 pt-8 border-t border-outline-variant space-y-6" aria-label="Комментарии">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-xl font-semibold">
+        <h2 className="section-title">
           Комментарии{totalElements > 0 ? ` (${totalElements})` : ''}
         </h2>
         <button type="button" onClick={() => void loadComments(true)} disabled={refreshing} aria-label="Обновить комментарии" className="flex items-center gap-2 text-sm text-secondary hover:text-primary disabled:opacity-50"><RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} /><span className="hidden sm:inline">Обновить</span></button>

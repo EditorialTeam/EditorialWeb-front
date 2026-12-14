@@ -11,7 +11,6 @@ import { loadArticlePopularity } from '@/core/api/articlePopularity';
 import { compareArticles, ArticleSort } from '@/core/utils/articleSort';
 import {
   Search,
-  PenSquare,
   BookOpen,
   RefreshCw,
   X,
@@ -22,8 +21,6 @@ import {
   Users,
   SlidersHorizontal,
   ChevronDown,
-  Smile,
-  MessageCircle,
   LockKeyhole,
 } from 'lucide-react';
 
@@ -37,7 +34,7 @@ interface PopularityState {
 const EMPTY_SCORES: Record<number, number> = {};
 
 export const CatalogPage: React.FC = () => {
-  const { user, canWrite, canModerate, isAuthenticated, isLoading: authLoading } = useAuth();
+  const { user, canModerate, isAuthenticated, isLoading: authLoading } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedView = searchParams.get('view');
   const scope: ArticleScope = requestedView === 'my' && isAuthenticated ? 'my'
@@ -160,8 +157,8 @@ export const CatalogPage: React.FC = () => {
     { value: 'oldest', label: 'Сначала старые', icon: <ArrowUpNarrowWide className="w-3.5 h-3.5" /> },
     { value: 'title', label: 'По названию', icon: <ArrowDownAZ className="w-3.5 h-3.5" /> },
     ...(scope === 'published' ? [
-      ...(isAuthenticated ? [{ value: 'reactions', label: 'По реакциям', icon: <Smile className="w-3.5 h-3.5" /> }] : []),
-      { value: 'comments', label: 'Обсуждаемые', icon: <MessageCircle className="w-3.5 h-3.5" /> },
+      ...(isAuthenticated ? [{ value: 'reactions', label: 'По реакциям' }] : []),
+      { value: 'comments', label: 'Обсуждаемые' },
     ] : []),
   ];
 
@@ -208,25 +205,8 @@ export const CatalogPage: React.FC = () => {
     <div className="space-y-8 animate-in fade-in duration-200">
       {/* Publication masthead and filters */}
       <div className="feed-heading">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div>
-            <h1 className="feed-heading__title">
-              {scope === 'published' ? 'Лента' : scope === 'my' ? 'Мои статьи' : 'На проверке'}
-            </h1>
-          </div>
-
-          {canWrite && (
-            <Link to="/editor">
-              <Button size="md" className="shrink-0 gap-2">
-                <PenSquare className="w-4 h-4" />
-                Новая статья
-              </Button>
-            </Link>
-          )}
-        </div>
-
-        {/* Scope View Buttons */}
-        <div className="feed-tabs" role="navigation" aria-label="Разделы публикаций">
+        <h1 className="sr-only">{scope === 'published' ? 'Лента' : scope === 'my' ? 'Мои статьи' : 'На проверке'}</h1>
+        {isAuthenticated && <div className="feed-tabs" role="navigation" aria-label="Разделы публикаций">
           {([
             ['published', 'Публикации', true],
             ['my', 'Мои статьи', isAuthenticated],
@@ -245,10 +225,14 @@ export const CatalogPage: React.FC = () => {
               {label}
             </button>
           ))}
-        </div>
+        </div>}
 
-        {/* Search stays visible; secondary controls expand beneath it. */}
         <div className="feed-search-row">
+          {scope === 'published' && <div className="feed-sort-modes" role="group" aria-label="Порядок публикаций">
+            <button type="button" aria-pressed={sortBy === 'newest'} onClick={() => setSortBy('newest')}>Новые</button>
+            {isAuthenticated ? <button type="button" aria-pressed={sortBy === 'reactions'} onClick={() => setSortBy('reactions')}>По реакциям</button> : <Link to="/auth" title="Войдите, чтобы сортировать по реакциям"><LockKeyhole className="w-3.5 h-3.5" />По реакциям</Link>}
+            <button type="button" aria-pressed={sortBy === 'comments'} onClick={() => setSortBy('comments')}>Обсуждаемые</button>
+          </div>}
           {/* Search Bar */}
           <div className="feed-search">
             <Search className="w-4 h-4 text-on-surface-variant/70 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -278,11 +262,6 @@ export const CatalogPage: React.FC = () => {
           <Select label="Порядок статей" value={sortBy} onChange={value => setSortBy(value as ArticleSort)} options={sortSelectOptions} placeholder="Сортировка" />
         </div>
 
-        {scope === 'published' && <div className="feed-sort-modes" role="group" aria-label="Порядок публикаций">
-          <button type="button" aria-pressed={sortBy === 'newest'} onClick={() => setSortBy('newest')}>Новые</button>
-          {isAuthenticated ? <button type="button" aria-pressed={sortBy === 'reactions'} onClick={() => setSortBy('reactions')}><Smile className="w-3.5 h-3.5" />По реакциям</button> : <Link to="/auth" title="Войдите, чтобы сортировать по реакциям"><LockKeyhole className="w-3.5 h-3.5" />По реакциям</Link>}
-          <button type="button" aria-pressed={sortBy === 'comments'} onClick={() => setSortBy('comments')}><MessageCircle className="w-3.5 h-3.5" />Обсуждаемые</button>
-        </div>}
         {popularityMetric && <p className="feed-sort-description">{popularityMetric === 'reactions' ? 'По сумме всех реакций читателей.' : 'По числу начатых обсуждений под статьёй.'}</p>}
 
         {(selectedAuthor !== 'all' || sortBy === 'oldest' || sortBy === 'title' || searchQuery.trim()) && <div className="feed-active-filters">
@@ -332,11 +311,11 @@ export const CatalogPage: React.FC = () => {
         </div>
       ) : (
         <>
-          <div className="feed-summary">
+          {(searchQuery.trim() || selectedAuthor !== 'all' || popularityMetric) && <div className="feed-summary">
             <span>{searchQuery || selectedAuthor !== 'all' ? 'Результаты поиска' : popularityMetric === 'reactions' ? 'Больше всего реакций' : popularityMetric === 'comments' ? 'Самые обсуждаемые' : scope === 'published' ? 'Публикации' : 'Статьи'}</span>
             {popularityMetric && <button type="button" onClick={refreshRanking} className="feed-refresh-ranking" aria-label="Обновить рейтинг"><RefreshCw className="w-3.5 h-3.5" />Обновить</button>}
             <span role="status" aria-live="polite" aria-label={`Найдено статей: ${filteredArticles.length}`}>{filteredArticles.length}</span>
-          </div>
+          </div>}
           <div className={`publication-feed${showLead && paginatedArticles.length >= 3 ? ' publication-feed--mosaic' : ''}`} aria-label="Лента публикаций">
             {paginatedArticles.map((article, index) => (
               <ArticleCard

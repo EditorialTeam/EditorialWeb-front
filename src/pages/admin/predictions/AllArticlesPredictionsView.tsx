@@ -373,10 +373,10 @@ export const AllArticlesPredictionsView: React.FC<AllArticlesPredictionsViewProp
       )}
 
       {/* Table */}
-      <div className="bg-surface rounded-xl border border-outline-variant overflow-hidden">
+      <div className="border-y border-outline-variant overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-surface-container border-b border-outline-variant text-secondary font-semibold">
+          <table className="w-full text-left text-[13px] tabular-nums">
+            <thead className="bg-surface-low border-b border-outline text-on-surface-variant text-xs">
               <tr>
                 <th className="py-3 px-4">ID</th>
                 <th className="py-3 px-4">Статья и автор</th>

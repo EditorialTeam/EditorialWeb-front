@@ -143,17 +143,17 @@ export function AuthPage() {
   return (
     <div className="min-h-screen bg-background flex flex-col px-4 py-8">
       <header className="w-full max-w-5xl mx-auto flex items-center justify-between gap-4">
-        <Link to="/" className="text-xl font-bold tracking-tight">
-          Editorial
+        <Link to="/" className="appbar__brand">
+          Editorial<span aria-hidden="true">.</span>
         </Link>
         <ThemeToggle />
       </header>
       <main className="my-auto py-12 w-full max-w-md mx-auto">
         <form
           onSubmit={submit}
-          className="bg-surface rounded-xl border border-outline-variant p-6 sm:p-8 space-y-5"
+          className="border-t border-outline pt-7 space-y-6"
         >
-          <h1 className="text-2xl font-bold">
+          <h1 className="page-title">
             {register ? 'Создать аккаунт' : 'Войти в аккаунт'}
           </h1>
           {register && (

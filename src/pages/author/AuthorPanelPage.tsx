@@ -113,17 +113,7 @@ export const AuthorPanelPage: React.FC = () => {
       {/* Header Strip */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-outline-variant pb-6">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-xs uppercase font-bold tracking-wider text-secondary">
-              Личный кабинет автора
-            </span>
-          </div>
-          <h1 className="text-3xl font-bold text-on-surface tracking-tight">
-            Авторская панель
-          </h1>
-          <p className="text-sm text-secondary mt-1">
-            Управление жизненным циклом ваших статей: от черновика до модерации и публикации.
-          </p>
+          <h1 className="page-title">Мои статьи</h1>
         </div>
 
         <div className="flex items-center gap-2">
@@ -155,19 +145,20 @@ export const AuthorPanelPage: React.FC = () => {
           return (
             <button
               key={item.filter}
+              aria-pressed={isSelected}
               type="button"
               onClick={() => setStatusFilter(item.filter)}
-              className={`p-3.5 rounded-xl border text-left transition-colors ${
+              className={`py-3 px-2 border-b-2 text-left transition-colors ${
                 isSelected
-                  ? 'bg-primary/5 border-primary'
-                  : 'bg-surface hover:bg-surface-container border-outline-variant'
+                  ? 'border-primary'
+                  : 'hover:bg-surface-low border-outline-variant'
               }`}
             >
               <div className="flex items-center justify-between text-secondary mb-2">
                 <span className="text-xs font-medium">{item.label}</span>
                 <Icon className="w-3.5 h-3.5" />
               </div>
-              <div className="text-2xl font-bold text-on-surface font-mono">
+              <div className="section-title tabular-nums">
                 {item.count}
               </div>
             </button>
@@ -211,7 +202,7 @@ export const AuthorPanelPage: React.FC = () => {
             return (
               <div
                 key={article.id}
-                className="bg-surface border border-outline-variant hover:border-outline rounded-xl p-5 sm:p-6 transition-colors space-y-4"
+                className="border-b border-outline-variant pb-6 space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                   <div className="space-y-2 flex-1 min-w-0">
@@ -225,7 +216,7 @@ export const AuthorPanelPage: React.FC = () => {
                       </span>
                     </div>
 
-                    <h2 className="text-lg sm:text-xl font-bold text-on-surface tracking-tight hover:text-primary transition-colors">
+                    <h2 className="section-title hover:text-primary transition-colors">
                       <Link to={`/article/${article.id}`}>{article.title}</Link>
                     </h2>
                   </div>

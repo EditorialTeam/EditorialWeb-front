@@ -35,7 +35,7 @@ export function ArticleReactions({ articleId, isPublished = true }: { articleId:
   };
   return (
     <section className="my-8 border-y border-outline-variant py-5 space-y-3" aria-label="Реакции">
-      <h2 className="text-base font-semibold">Реакции</h2>
+      <h2 className="section-title">Реакции</h2>
       {!isPublished ? (
         <p className="text-sm text-secondary">Реакции доступны после публикации статьи.</p>
       ) : loading ? <p className="text-sm text-secondary">Загрузка реакций…</p> : (

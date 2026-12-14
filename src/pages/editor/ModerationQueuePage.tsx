@@ -96,17 +96,7 @@ export const ModerationQueuePage: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-outline-variant pb-6">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-xs uppercase font-bold tracking-wider text-secondary">
-              Редакционный цикл
-            </span>
-          </div>
-          <h1 className="text-3xl font-bold text-on-surface tracking-tight">
-            Редакторская панель
-          </h1>
-          <p className="text-sm text-secondary mt-1">
-            Проверка поступающих материалов, вычитка и публикация независимых авторов.
-          </p>
+          <h1 className="page-title">Очередь модерации</h1>
         </div>
 
         <Button variant="outline" size="sm" onClick={loadQueue} disabled={isLoading}>
@@ -144,7 +134,7 @@ export const ModerationQueuePage: React.FC = () => {
             return (
               <div
                 key={article.id}
-                className="bg-surface border border-outline-variant hover:border-outline rounded-xl p-5 sm:p-6 transition-colors space-y-4"
+                className="border-b border-outline-variant pb-6 space-y-4"
               >
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div className="space-y-2 flex-1 min-w-0">
@@ -162,7 +152,7 @@ export const ModerationQueuePage: React.FC = () => {
                       </span>
                     </div>
 
-                    <h2 className="text-xl font-bold text-on-surface tracking-tight">
+                    <h2 className="section-title">
                       {article.title}
                     </h2>
 
@@ -199,7 +189,6 @@ export const ModerationQueuePage: React.FC = () => {
                       size="sm"
                       onClick={() => handleApprove(article.id)}
                       disabled={isSubmittingDecision}
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white"
                     >
                       <CheckCircle2 className="w-4 h-4 mr-1.5" />
                       Одобрить
@@ -268,7 +257,6 @@ export const ModerationQueuePage: React.FC = () => {
                   size="sm"
                   onClick={() => handleApprove(previewArticle.id)}
                   disabled={isSubmittingDecision}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white"
                 >
                   <CheckCircle2 className="w-4 h-4 mr-1.5" />
                   Одобрить и опубликовать
